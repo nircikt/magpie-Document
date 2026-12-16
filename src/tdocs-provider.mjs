@@ -1,5 +1,6 @@
 import { API_BASE, MODELS, PROVIDER, PROVIDER_NAME } from './constants.mjs'
 import { parseJson, requestJson } from './util.mjs'
+import { randomBytes } from 'node:crypto'
 
 function keyOf(auth) {
   if (typeof auth === 'string') return auth
@@ -41,12 +42,35 @@ export function createTdocsProvider({ fetcher, options = {} } = {}) {
         label: 'Browser sign-in',
         labels: { zh: '浏览器登录' },
         async authorize(_inputs, opts = {}) {
+          const url = new URL('https://docs.qq.com/')
+          url.searchParams.set('from', 'magpie')
+          url.searchParams.set('state', randomBytes(16).toString('hex'))
           return {
             type: 'oauth',
-            key: `tdocs-browser-${Date.now()}`,
-            accountId: `tdocs-${Date.now()}`,
-            method: 'browser',
-            instruction: opts?.noOpen ? 'Open the TDocs sign-in page and paste the session token into this plugin.' : 'Sign in through the TDocs page opened by Magpie.',
+            url: url.toString(),
+            method: 'code',
+            opened: false,
+            instructions: opts?.noOpen
+              ? 'Open the printed Tencent Docs link, sign in, then paste the callback link or session token here.'
+              : 'Magpie opens the Tencent Docs sign-in page. If it does not open, use --no-open and paste the callback link or session token.',
+            async callback(value, callbackOpts = {}) {
+              const raw = String(value ?? '').trim()
+              if (!raw) return { type: 'failed', error: 'No callback link or session token was provided.' }
+              let key = raw
+              try {
+                const parsed = new URL(raw)
+                key = parsed.searchParams.get('token') || parsed.searchParams.get('session')
+                  || parsed.searchParams.get('access_token') || parsed.hash.replace(/^#/, '')
+              } catch {}
+              if (!key) return { type: 'failed', error: 'The callback did not contain a token. Paste the full callback URL or the session token.' }
+              return {
+                type: 'success',
+                access: key,
+                refresh: '',
+                expires: 0,
+                accountId: `tdocs-${key.slice(-8)}`,
+              }
+            },
           }
         },
       },
