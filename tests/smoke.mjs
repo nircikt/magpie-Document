@@ -30,7 +30,7 @@ assert.equal(deleted.ok, true)
 
 const models = await plugin.provider.models()
 assert.equal(models[0].id, 'tdocs-ai')
-assert.equal(providerName(), 'Magpie Document')
+assert.equal(providerName(), '腾讯文档')
 
 console.log(JSON.stringify({ ok: true, tools: names.length, tempDir: dir }))
 

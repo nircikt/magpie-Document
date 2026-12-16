@@ -32,8 +32,7 @@ export function createTdocsProvider({ fetcher, options = {} } = {}) {
   const base = String(options.api || API_BASE).replace(/\/+$/, '')
   return {
     provider: PROVIDER,
-    name: PROVIDER_NAME,
-    website: 'https://github.com/nircikt/magpie-Document',
+    name: '腾讯文档',
     icon: 'https://docs.qq.com/favicon.ico',
     models: () => MODELS.map((model) => ({ ...model })),
     methods: [

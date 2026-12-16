@@ -1,8 +1,8 @@
 # magpie-Document
 
-Repository: https://github.com/nircikt/magpie-Document
+腾讯文档的反代插件。
 
-Icon source: https://docs.qq.com/favicon.ico
+为 Magpie 提供腾讯文档模型反代能力，并附带本机文件、浏览器读取和 GitHub 工具桥。
 
 ## Install
 
