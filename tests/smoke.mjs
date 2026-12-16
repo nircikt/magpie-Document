@@ -29,7 +29,7 @@ const deleted = JSON.parse((await plugin.tool.file_delete.execute({ path: file }
 assert.equal(deleted.ok, true)
 
 const models = await plugin.provider.models()
-assert.equal(models[0].id, 'tdocs-ai')
+assert.ok(models['hy4-flash-free'])
 assert.equal(providerName(), '腾讯文档')
 
 console.log(JSON.stringify({ ok: true, tools: names.length, tempDir: dir }))

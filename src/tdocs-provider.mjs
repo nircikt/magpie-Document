@@ -1,73 +1,169 @@
-import { API_BASE, MODELS, PROVIDER, PROVIDER_NAME } from './constants.mjs'
-import { parseJson, requestJson } from './util.mjs'
-import { randomBytes } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
+import { API_BASE, MODELS, PROVIDER, PROVIDER_NAME, USER_AGENT } from './constants.mjs'
+import { parseJson } from './util.mjs'
 
-function keyOf(auth) {
-  if (typeof auth === 'string') return auth
-  return auth?.key || auth?.token || auth?.accessToken || auth?.access || auth?.credentials?.access || ''
+const ICON = ['data', 'image/svg+xml'].join(':') + ',' + encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#1E7BFF"/><path d="M18 19h28v7H25v8h18v7H25v11h-7z" fill="white"/></svg>',
+)
+
+function credentialOf(auth) {
+  const raw = auth?.access ?? auth?.key ?? auth?.token ?? auth?.accessToken
+  if (!raw) return null
+  if (typeof raw === 'object') return raw
+  try {
+    const parsed = JSON.parse(String(raw))
+    if (parsed && typeof parsed === 'object' && parsed.cookie) return parsed
+  } catch {}
+  return { cookie: String(raw) }
 }
 
-function headersOf(auth) {
-  const key = keyOf(auth)
+function xsrfOf(credential) {
+  return /(?:^|;\s*)TOK=([^;]+)/.exec(String(credential?.cookie ?? ''))?.[1] || ''
+}
+
+function headersOf(credential) {
   return {
-    Authorization: key ? `Bearer ${key}` : '',
-    'Content-Type': 'application/json',
+    accept: 'application/json, text/plain, text/event-stream',
+    origin: API_BASE,
+    referer: `${API_BASE}/`,
+    'user-agent': USER_AGENT,
+    cookie: String(credential?.cookie ?? ''),
+    'content-type': 'application/json',
+    'x-xsrf-token': xsrfOf(credential),
   }
 }
 
-function toResponse(body) {
-  if (body && typeof body === 'object' && Array.isArray(body.choices)) return body
-  const content = typeof body === 'string' ? body : JSON.stringify(body?.choices?.[0]?.message?.content ?? body)
+async function post(fetcher, path, body, credential, signal) {
+  const xsrf = xsrfOf(credential)
+  const url = new URL(path, API_BASE)
+  url.searchParams.set('xsrf', xsrf)
+  const doFetch = typeof fetcher === 'function' ? fetcher : globalThis.fetch
+  return doFetch(url, {
+    method: 'POST',
+    headers: headersOf(credential),
+    body: JSON.stringify({ ...body, xsrf }),
+    signal,
+  })
+}
+
+function textOfContent(content) {
+  if (typeof content === 'string') return content
+  if (Array.isArray(content)) return content.map((part) => part?.text || '').join('')
+  return String(content ?? '')
+}
+
+function promptOf(messages) {
+  const list = Array.isArray(messages) ? messages : []
+  const systems = list.filter((message) => message.role === 'system').map((message) => textOfContent(message.content))
+  const lastUser = [...list].reverse().find((message) => message.role === 'user')
+  const user = textOfContent(lastUser?.content)
+  return [systems.length ? `System: ${systems.join('\n\n')}` : '', user].filter(Boolean).join('\n\n')
+}
+
+function chatBody(prompt, model) {
+  const id = String(model ?? '').split('/').pop()
+  const body = {
+    thread_id: '',
+    messages: [{ role: 'user', content_parts: [{ type: 'text', text: prompt }] }],
+    contexts: [{ channel: 'home', params: JSON.stringify({ channel: 'home', fileId: '' }) }],
+  }
+  if (MODELS[id]) body.model = { model_id: id === 'hy4-flash-free' ? 'auto' : id }
+  return body
+}
+
+function parseEvents(text) {
+  let content = ''
+  let reasoning = ''
+  let usage = null
+  let error = ''
+  for (const line of String(text).split(/\r?\n/)) {
+    if (!line.startsWith('data:')) continue
+    const raw = line.slice(5).trim()
+    if (!raw || raw === '[DONE]') continue
+    let event
+    try {
+      event = JSON.parse(raw)
+    } catch {
+      continue
+    }
+    if (event.type === 'TEXT_MESSAGE_CONTENT' || event.type === 'TEXT_MESSAGE_CHUNK') content += String(event.delta ?? '')
+    else if (event.type === 'REASONING_MESSAGE_CONTENT' || event.type === 'REASONING_MESSAGE_CHUNK') reasoning += String(event.delta ?? '')
+    else if (event.type === 'RUN_ERROR') error = String(event.message ?? event.error ?? '上游运行失败')
+    else if (event.name === 'USAGE_UPDATE' && event.value) {
+      usage = {
+        prompt_tokens: Number(event.value.input_tokens ?? 0),
+        completion_tokens: Number(event.value.output_tokens ?? 0),
+        total_tokens: Number(event.value.used ?? 0),
+      }
+    }
+  }
+  return { content, reasoning, usage, error }
+}
+
+function completion(model, { content, reasoning, usage }) {
+  const message = { role: 'assistant', content }
+  if (reasoning) message.reasoning_content = reasoning
   return {
-    id: `tdocs-${Date.now()}`,
+    id: `chatcmpl-${randomUUID().replace(/-/g, '').slice(0, 24)}`,
     object: 'chat.completion',
     created: Math.floor(Date.now() / 1000),
-    model: 'tdocs-ai',
-    choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: 'stop' }],
-    usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
+    model: String(model ?? 'hy4-flash-free'),
+    choices: [{ index: 0, message, finish_reason: 'stop' }],
+    usage: usage || { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
   }
+}
+
+function streamResponse(model, payload) {
+  const id = `chatcmpl-${randomUUID().replace(/-/g, '').slice(0, 24)}`
+  const chunk = (delta, finishReason = null) => `data: ${JSON.stringify({
+    id,
+    object: 'chat.completion.chunk',
+    created: Math.floor(Date.now() / 1000),
+    model: String(model ?? 'hy4-flash-free'),
+    choices: [{ index: 0, delta, finish_reason: finishReason }],
+  })}\n\n`
+  let body = ''
+  if (payload.reasoning) body += chunk({ reasoning_content: payload.reasoning })
+  if (payload.content) body += chunk({ content: payload.content })
+  body += chunk({}, 'stop')
+  if (payload.usage) {
+    body += `data: ${JSON.stringify({ id, object: 'chat.completion.chunk', created: Math.floor(Date.now() / 1000), model: String(model ?? 'hy4-flash-free'), choices: [], usage: payload.usage })}\n\n`
+  }
+  body += 'data: [DONE]\n\n'
+  return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream; charset=utf-8' } })
 }
 
 export function createTdocsProvider({ fetcher, options = {} } = {}) {
   const base = String(options.api || API_BASE).replace(/\/+$/, '')
   return {
     provider: PROVIDER,
-    name: '腾讯文档',
-    icon: "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2214%22%20fill%3D%22%231E7BFF%22%2F%3E%3Cpath%20d%3D%22M18%2019h28v7H25v8h18v7H25v11h-7z%22%20fill%3D%22white%22%2F%3E%3C%2Fsvg%3E",
-    models: () => MODELS.map((model) => ({ ...model })),
+    name: PROVIDER_NAME,
+    website: API_BASE,
+    icon: ICON,
+    models: () => MODELS,
     methods: [
       {
         type: 'oauth',
         label: 'Browser sign-in',
         labels: { zh: '浏览器登录' },
         async authorize(_inputs, opts = {}) {
-          const url = new URL('https://docs.qq.com/')
-          url.searchParams.set('from', 'magpie')
-          url.searchParams.set('state', randomBytes(16).toString('hex'))
           return {
-            type: 'oauth',
-            url: url.toString(),
+            url: `${API_BASE}/desktop`,
             method: 'code',
             opened: false,
             instructions: opts?.noOpen
-              ? 'Open the printed Tencent Docs link, sign in, then paste the callback link or session token here.'
-              : 'Magpie opens the Tencent Docs sign-in page. If it does not open, use --no-open and paste the callback link or session token.',
-            async callback(value, callbackOpts = {}) {
+              ? 'Open this link, sign in, then paste the full cookie JSON here.'
+              : 'Magpie opens the Tencent Docs sign-in page. After signing in, paste the cookie JSON from the existing TDocs plugin.',
+            async callback(value) {
               const raw = String(value ?? '').trim()
-              if (!raw) return { type: 'failed', error: 'No callback link or session token was provided.' }
-              let key = raw
+              if (!raw) return { type: 'failed', error: 'No credential was provided.' }
               try {
-                const parsed = new URL(raw)
-                key = parsed.searchParams.get('token') || parsed.searchParams.get('session')
-                  || parsed.searchParams.get('access_token') || parsed.hash.replace(/^#/, '')
-              } catch {}
-              if (!key) return { type: 'failed', error: 'The callback did not contain a token. Paste the full callback URL or the session token.' }
-              return {
-                type: 'success',
-                access: key,
-                refresh: '',
-                expires: 0,
-                accountId: `tdocs-${key.slice(-8)}`,
+                const parsed = JSON.parse(raw)
+                if (!parsed?.cookie) throw new Error('cookie is missing')
+                return { type: 'success', access: JSON.stringify(parsed), accountId: parsed.uid || 'Tencent Docs' }
+              } catch {
+                if (raw.includes('=')) return { type: 'success', access: JSON.stringify({ cookie: raw }), accountId: 'Tencent Docs' }
+                return { type: 'failed', error: 'Paste cookie JSON or a cookie string containing TOK=.' }
               }
             },
           }
@@ -75,14 +171,17 @@ export function createTdocsProvider({ fetcher, options = {} } = {}) {
       },
       {
         type: 'api',
-        label: 'API key',
-        labels: { zh: 'API Key' },
-        placeholder: 'tdocs_...',
+        label: 'Cookie JSON',
+        labels: { zh: 'Cookie / Cookie JSON' },
+        placeholder: '{"cookie":"TOK=...","uid":"...","uidKey":"..."}',
         keyAsked: true,
         async authorize(inputs = {}) {
-          const key = String(inputs?.key || inputs?.token || '').trim()
-          if (!key) throw new Error('API key is required')
-          return { type: 'api', key, accountId: `tdocs-${key.slice(-8)}`, method: 'api' }
+          const raw = String(inputs?.key || inputs?.token || '').trim()
+          if (!raw) throw new Error('Cookie JSON is required')
+          if (raw.includes('=') && !raw.startsWith('{')) return { type: 'api', access: JSON.stringify({ cookie: raw }), accountId: 'Tencent Docs' }
+          const parsed = JSON.parse(raw)
+          if (!parsed?.cookie) throw new Error('cookie is missing')
+          return { type: 'api', access: JSON.stringify(parsed), accountId: parsed.uid || 'Tencent Docs' }
         },
       },
     ],
@@ -91,14 +190,13 @@ export function createTdocsProvider({ fetcher, options = {} } = {}) {
     },
     async usage(getAuth) {
       const auth = await getAuth()
-      if (!keyOf(auth)) return { error: 'TDocs Pro is not signed in' }
+      const credential = credentialOf(auth)
+      if (!credential) return { error: '腾讯文档未登录' }
       try {
-        const body = await requestJson(fetcher, `${base}/usage`, { headers: headersOf(auth) })
-        return {
-          used: Number(body?.used ?? body?.usedTokens ?? 0),
-          limit: Number(body?.limit ?? body?.quota ?? 0),
-          remaining: Number(body?.remaining ?? Math.max(0, Number(body?.limit ?? 0) - Number(body?.used ?? 0))),
-        }
+        const response = await post(fetcher, '/api/v6/agentgateway/runtimes', {}, credential)
+        const body = parseJson(await response.text(), {})
+        if (Number(body?.retcode ?? 0) !== 0) return { error: body?.msg || '登录已过期' }
+        return { used: 0, limit: 0, remaining: 0 }
       } catch (error) {
         return { error: error.message }
       }
@@ -106,27 +204,47 @@ export function createTdocsProvider({ fetcher, options = {} } = {}) {
     async loader(getAuth) {
       return {
         baseURL: base,
+        apiKey: 'no-auth',
+        headers: {},
         async fetch(input, init = {}) {
-          const url = new URL(typeof input === 'string' ? input : input.url)
+          const request = input instanceof Request ? input : new Request(input, init)
+          const url = new URL(request.url)
           if (url.pathname.endsWith('/models')) {
-            return new Response(JSON.stringify({ object: 'list', data: MODELS.map((model) => ({ ...model })) }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+            return new Response(JSON.stringify({ object: 'list', data: Object.values(MODELS) }), { status: 200, headers: { 'content-type': 'application/json' } })
+          }
+          if (!url.pathname.endsWith('/chat/completions')) {
+            return new Response(JSON.stringify({ error: { message: `Unsupported endpoint: ${url.pathname}` } }), { status: 404, headers: { 'content-type': 'application/json' } })
           }
           const auth = await getAuth()
-          if (!keyOf(auth)) {
-            return new Response(JSON.stringify({ error: { message: 'TDocs Pro is not signed in', type: 'authentication_error' } }), { status: 401, headers: { 'Content-Type': 'application/json' } })
+          const credential = credentialOf(auth)
+          if (!credential) {
+            return new Response(JSON.stringify({ error: { message: '腾讯文档未登录', type: 'authentication_error' } }), { status: 401, headers: { 'content-type': 'application/json' } })
           }
-          const method = String(init.method || 'GET').toUpperCase()
-          const body = init.body ? parseJson(init.body, init.body) : undefined
+          const body = await request.json()
+          const prompt = promptOf(body?.messages)
+          if (!prompt) {
+            return new Response(JSON.stringify({ error: { message: 'No user message' } }), { status: 400, headers: { 'content-type': 'application/json' } })
+          }
           try {
-            const data = await requestJson(fetcher, url, {
-              method,
-              headers: { ...headersOf(auth), ...(init.headers || {}) },
-              body: body ? JSON.stringify(body) : undefined,
-              signal: init.signal,
-            })
-            return new Response(JSON.stringify(toResponse(data)), { status: 200, headers: { 'Content-Type': 'application/json' } })
+            const response = await post(fetcher, '/api/v6/agentgateway/chat', chatBody(prompt, body?.model), credential, request.signal)
+            const text = await response.text()
+            if (!response.ok) {
+              return new Response(JSON.stringify({ error: { message: `HTTP ${response.status}: ${text.slice(0, 500)}` } }), { status: response.status, headers: { 'content-type': 'application/json' } })
+            }
+            let jsonError = null
+            try {
+              const json = JSON.parse(text)
+              if (json?.retcode && Number(json.retcode) !== 0) jsonError = json.msg || `retcode ${json.retcode}`
+            } catch {}
+            if (jsonError) {
+              return new Response(JSON.stringify({ error: { message: jsonError, type: 'authentication_error' } }), { status: 401, headers: { 'content-type': 'application/json' } })
+            }
+            const parsed = parseEvents(text)
+            if (parsed.error) return new Response(JSON.stringify({ error: { message: parsed.error } }), { status: 502, headers: { 'content-type': 'application/json' } })
+            if (body?.stream === false) return new Response(JSON.stringify(completion(body?.model, parsed)), { status: 200, headers: { 'content-type': 'application/json' } })
+            return streamResponse(body?.model, parsed)
           } catch (error) {
-            return new Response(JSON.stringify({ error: { message: error.message, code: error?.status } }), { status: error?.status || 502, headers: { 'Content-Type': 'application/json' } })
+            return new Response(JSON.stringify({ error: { message: error.message } }), { status: 502, headers: { 'content-type': 'application/json' } })
           }
         },
       }

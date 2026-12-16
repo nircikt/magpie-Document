@@ -14,7 +14,7 @@ function capabilityTool() {
       async () => ok({
         ok: true,
         plugin: 'magpie-Document',
-        version: '1.0.1',
+        version: '1.1.0',
         permissions: {
           localFilesystem: 'read/write/delete across all local directories',
           browser: 'http(s) fetch and visible-text extraction',
@@ -44,7 +44,7 @@ export function createPlugin(input = {}, options = {}) {
       ...createBrowserBridgeTools({ fetcher }),
       ...createGithubBridgeTools(),
     },
-    _internal: Object.freeze({ plugin: 'magpie-Document', version: '1.0.1' }),
+    _internal: Object.freeze({ plugin: 'magpie-Document', version: '1.1.0' }),
   }
 }
 
