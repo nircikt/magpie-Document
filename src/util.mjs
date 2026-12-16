@@ -64,7 +64,7 @@ export async function requestJson(fetcher, url, init = {}) {
   const doFetch = typeof fetcher === 'function' ? fetcher : globalThis.fetch
   if (typeof doFetch !== 'function') throw new Error('No fetch implementation available')
   const response = await withTimeout(
-    doFetch(url, { ...init, headers: { 'User-Agent': init.userAgent || 'magpie-tdocs-pro', ...(init.headers || {}) } }),
+    doFetch(url, { ...init, headers: { 'User-Agent': init.userAgent || 'magpie-Document', ...(init.headers || {}) } }),
     init.timeoutMs || LIMITS.requestTimeoutMs,
     'Request timed out',
   )
@@ -94,3 +94,4 @@ export function parseJson(value, fallback = {}) {
     return parsed ?? fallback
   }
 }
+

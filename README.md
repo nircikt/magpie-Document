@@ -1,11 +1,11 @@
-# magpie-tdocs-pro
+# magpie-Document
 
 A clean, independent Magpie provider and tool bridge. It does not fork or copy any existing plugin.
 
 ## Install
 
 ```bash
-magpie plugin add github:nircikt/magpie-tdocs-pro
+magpie plugin add github:nircikt/magpie-Document
 ```
 
 ## Sign in
@@ -33,3 +33,4 @@ magpie plugin login tdocs-pro
 ## Tools
 
 `capabilities`, `file_list`, `file_read`, `file_write`, `file_patch`, `file_delete`, `file_copy`, `browser_open`, `browser_read`, `http_json`, `github_status`, `github_read`, `github_write`, `github_push`.
+

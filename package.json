@@ -1,5 +1,5 @@
 {
-  "name": "magpie-tdocs-pro",
+  "name": "magpie-Document",
   "version": "1.0.1",
   "description": "A clean Magpie provider and tool bridge for Tencent Docs AI, local files, browser reading, and GitHub publishing.",
   "type": "module",
@@ -31,3 +31,4 @@
     }
   }
 }
+

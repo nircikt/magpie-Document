@@ -1,7 +1,7 @@
 export const PROVIDER = 'tdocs-pro'
 export const PROVIDER_NAME = 'TDocs Pro'
 export const API_BASE = 'https://api.tdocs.ai/v1'
-export const USER_AGENT = 'magpie-tdocs-pro/1.0.0'
+export const USER_AGENT = 'magpie-Document/1.0.0'
 
 export const LIMITS = Object.freeze({
   readBytes: 4 * 1024 * 1024,
@@ -24,3 +24,4 @@ export const MODELS = Object.freeze([
     image: false,
   },
 ])
+

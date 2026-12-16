@@ -15,7 +15,7 @@ for (const [name, item] of Object.entries(plugin.tool)) {
   assert.equal(typeof item.execute, 'function', `${name}.execute`)
 }
 
-const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'magpie-tdocs-pro-'))
+const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'magpie-Document-'))
 const file = path.join(dir, 'demo.txt')
 const write = JSON.parse((await plugin.tool.file_write.execute({ path: file, content: 'hello world' })).text)
 assert.equal(write.ok, true)
@@ -37,3 +37,4 @@ console.log(JSON.stringify({ ok: true, tools: names.length, tempDir: dir }))
 function providerName() {
   return plugin.provider.name
 }
+
