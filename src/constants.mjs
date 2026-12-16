@@ -1,5 +1,5 @@
-export const PROVIDER = 'tdocs-pro'
-export const PROVIDER_NAME = 'TDocs Pro'
+export const PROVIDER = 'magpie-Document'
+export const PROVIDER_NAME = 'Magpie Document'
 export const API_BASE = 'https://api.tdocs.ai/v1'
 export const USER_AGENT = 'magpie-Document/1.0.0'
 
