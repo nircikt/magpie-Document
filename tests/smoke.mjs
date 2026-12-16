@@ -28,7 +28,7 @@ assert.equal(reread.content, 'hello magpie')
 const deleted = JSON.parse((await plugin.tool.file_delete.execute({ path: file })).text)
 assert.equal(deleted.ok, true)
 
-const models = await plugin.models()
+const models = await plugin.provider.models()
 assert.equal(models[0].id, 'tdocs-ai')
 assert.equal(providerName(), 'TDocs Pro')
 
