@@ -4,8 +4,6 @@ Repository: https://github.com/nircikt/magpie-Document
 
 Icon source: https://docs.qq.com/favicon.ico
 
-A clean, independent Magpie provider and tool bridge. It does not fork or copy any existing plugin.
-
 ## Install
 
 ```bash
