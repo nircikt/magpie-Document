@@ -1,4 +1,4 @@
-export const PROVIDER = 'magpie-Document'
+export const PROVIDER = 'magpie-document'
 export const PROVIDER_NAME = '腾讯文档Document'
 export const API_BASE = 'https://docs.qq.com'
 export const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36'
