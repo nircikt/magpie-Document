@@ -33,7 +33,7 @@ export function createTdocsProvider({ fetcher, options = {} } = {}) {
   return {
     provider: PROVIDER,
     name: '腾讯文档',
-    icon: ",%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2214%22%20fill%3D%22%231E7BFF%22%2F%3E%3Cpath%20d%3D%22M18%2019h28v7H25v8h18v7H25v11h-7z%22%20fill%3D%22white%22%2F%3E%3C%2Fsvg%3E",
+    icon: ",%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2214%22%20fill%3D%22%231E7BFF%22%2F%3E%3Cpath%20d%3D%22M18%2019h28v7H25v8h18v7H25v11h-7z%22%20fill%3D%22white%22%2F%3E%3C%2Fsvg%3E",
     models: () => MODELS.map((model) => ({ ...model })),
     methods: [
       {
