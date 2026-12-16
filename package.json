@@ -4,6 +4,11 @@
   "description": "A clean Magpie provider and tool bridge for Tencent Docs AI, local files, browser reading, and GitHub publishing.",
   "type": "module",
   "main": "./index.mjs",
+  "homepage": "https://github.com/nircikt/magpie-Document",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nircikt/magpie-Document.git"
+  },
   "exports": {
     ".": "./index.mjs",
     "./package.json": "./package.json"
@@ -20,13 +25,14 @@
   },
   "license": "MIT",
   "magpie": {
-    "name": "TDocs Pro",
-    "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzMiIgaGVpZ2h0PSIzMiIgdmlld0JveD0iMCAwIDMyIDMyIj48cmVjdCB3aWR0aD0iMzIiIGhlaWdodD0iMzIiIHJ4PSI4IiBmaWxsPSIjMTU4M2Y2Ii8+PHBhdGggZD0iTTkgOWh6IiBmaWxsPSIjZmZmIi8+PC9zdmc+",
+    "name": "Tencent Docs",
+    "homepage": "https://github.com/nircikt/magpie-Document",
+    "icon": "https://docs.qq.com/favicon.ico",
     "providers": {
       "magpie-Document": {
         "id": "magpie-Document",
         "name": "Magpie Document",
-        "website": "https://docs.qq.com/"
+        "website": "https://github.com/nircikt/magpie-Document"
       }
     }
   }

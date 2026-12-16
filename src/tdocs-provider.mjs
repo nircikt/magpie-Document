@@ -33,8 +33,8 @@ export function createTdocsProvider({ fetcher, options = {} } = {}) {
   return {
     provider: PROVIDER,
     name: PROVIDER_NAME,
-    website: 'https://docs.qq.com/',
-    icon: ';base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzMiIgaGVpZ2h0PSIzMiIgdmlld0JveD0iMCAwIDMyIDMyIj48cmVjdCB3aWR0aD0iMzIiIGhlaWdodD0iMzIiIHJ4PSI4IiBmaWxsPSIjMTU4M2Y2Ii8+PHBhdGggZD0iTTkgOWh6IiBmaWxsPSIjZmZmIi8+PC9zdmc+',
+    website: 'https://github.com/nircikt/magpie-Document',
+    icon: 'https://docs.qq.com/favicon.ico',
     models: () => MODELS.map((model) => ({ ...model })),
     methods: [
       {
