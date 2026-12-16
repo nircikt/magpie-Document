@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.1
+
+- Fix Magpie provider registration by exporting `auth` and `provider` sections.
+
 ## 1.0.0
 
 - Independent Magpie provider and 14-tool bridge.

@@ -14,7 +14,7 @@ function capabilityTool() {
       async () => ok({
         ok: true,
         plugin: 'magpie-tdocs-pro',
-        version: '1.0.0',
+        version: '1.0.1',
         permissions: {
           localFilesystem: 'read/write/delete across all local directories',
           browser: 'http(s) fetch and visible-text extraction',
@@ -29,15 +29,21 @@ function capabilityTool() {
 export function createPlugin(input = {}, options = {}) {
   const fetcher = typeof options?.fetch === 'function' ? options.fetch : null
   const provider = createTdocsProvider({ fetcher, options })
+  const { models, ...auth } = provider
 
   return {
-    ...provider,
+    auth,
+    provider: {
+      id: provider.provider,
+      name: provider.name,
+      models,
+    },
     tool: {
       ...capabilityTool(),
       ...createFileBridgeTools(),
       ...createBrowserBridgeTools({ fetcher }),
       ...createGithubBridgeTools(),
     },
-    _internal: Object.freeze({ plugin: 'magpie-tdocs-pro', version: '1.0.0' }),
+    _internal: Object.freeze({ plugin: 'magpie-tdocs-pro', version: '1.0.1' }),
   }
 }

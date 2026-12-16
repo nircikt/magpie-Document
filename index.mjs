@@ -5,5 +5,5 @@ export default TDocsProPlugin
 
 export const _internal = Object.freeze({
   plugin: 'magpie-tdocs-pro',
-  version: '1.0.0',
+  version: '1.0.1',
 })
