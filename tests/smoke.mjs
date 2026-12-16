@@ -30,7 +30,7 @@ assert.equal(deleted.ok, true)
 
 const models = await plugin.provider.models()
 assert.ok(models['hy4-flash-free'])
-assert.equal(providerName(), '腾讯文档')
+assert.equal(providerName(), '腾讯文档Document')
 
 console.log(JSON.stringify({ ok: true, tools: names.length, tempDir: dir }))
 

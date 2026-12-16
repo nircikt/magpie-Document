@@ -1,6 +1,6 @@
 # magpie-Document
 
-腾讯文档的反代插件。
+腾讯文档Document 的反代插件。
 
 为 Magpie 提供腾讯文档模型反代能力，并附带本机文件、浏览器读取和 GitHub 工具桥。
 
