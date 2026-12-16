@@ -35,5 +35,5 @@ assert.equal(providerName(), 'TDocs Pro')
 console.log(JSON.stringify({ ok: true, tools: names.length, tempDir: dir }))
 
 function providerName() {
-  return plugin.name
+  return plugin.provider.name
 }
