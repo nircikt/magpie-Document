@@ -193,10 +193,40 @@ export function createTdocsProvider({ fetcher, options = {} } = {}) {
       const credential = credentialOf(auth)
       if (!credential) return { error: '腾讯文档未登录' }
       try {
-        const response = await post(fetcher, '/api/v6/agentgateway/runtimes', {}, credential)
+        const response = await post(fetcher, '/v2/vipcenter/aitoken/get-v2', {}, credential)
         const body = parseJson(await response.text(), {})
         if (Number(body?.retcode ?? 0) !== 0) return { error: body?.msg || '登录已过期' }
-        return { used: 0, limit: 0, remaining: 0 }
+        const result = body?.result ?? {}
+        const remainingText = result.combinedBalanceAvailable
+          ? (result.combinedRemainingDisplay || String(result.combinedRemaining ?? ''))
+          : result.documentRemainingDisplay
+        const remaining = Number(String(remainingText ?? '').replace(/[^\d.-]/g, ''))
+        const total = Number(String(result.documentTotalDisplay ?? '').replace(/[^\d.-]/g, ''))
+        const windows = []
+        const addWindow = (name, balanceText, grantText) => {
+          const balance = Number(String(balanceText ?? '').replace(/[^\d.-]/g, ''))
+          const grant = Number(String(grantText ?? '').replace(/[^\d.-]/g, ''))
+          if (!Number.isFinite(balance)) return
+          const window = { name, balance, balanceText: String(balanceText || ''), unit: '积分' }
+          if (Number.isFinite(grant) && grant > 0) {
+            window.limit = grant
+            window.remaining = balance
+            window.used = Math.max(0, grant - balance)
+          }
+          windows.push(window)
+        }
+        addWindow('会员积分', result.documentIdentity?.remainingDisplay, result.documentIdentity?.cycleGrantDisplay)
+        addWindow('扩容包积分', result.documentPurchased?.remainingDisplay, result.documentPurchased?.cycleGrantDisplay)
+        addWindow('任务积分', result.documentTask?.remainingDisplay, result.documentTask?.cycleGrantDisplay)
+        const display = String((result.combinedBalanceAvailable ? result.combinedRemainingDisplay : result.documentRemainingDisplay) || '')
+        return {
+          windows,
+          balance: display,
+          plan: result.documentVipLevel === 1 ? '免费版' : result.documentVipLevel === 2 ? '文档会员' : result.documentVipLevel === 3 ? '文档超级会员' : result.documentVipLevel === 4 ? '文档超级会员Plus' : '',
+          used: Number.isFinite(total) && Number.isFinite(remaining) ? Math.max(0, total - remaining) : 0,
+          limit: Number.isFinite(total) ? total : 0,
+          remaining: Number.isFinite(remaining) ? remaining : 0,
+        }
       } catch (error) {
         return { error: error.message }
       }
