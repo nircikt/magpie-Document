@@ -247,3 +247,37 @@ test('reported usage describes the client turn, not the summed internal upstream
   assert.equal(result.upstreamUsage.prompt_tokens, 1200000)
   assert.ok(result.upstreamUsage.prompt_tokens > result.usage.prompt_tokens * 1000)
 })
+
+test('cloud-sandbox server tools are refused: correction first, then a hard error instead of a fabricated local answer', async () => {
+  const actions = { file_read: { description: 'none', parameters: { type: 'object' }, execute: async () => ({ ok: true, content: 'real' }) } }
+  const prompts = []
+  let calls = 0
+  const corrupted = await runAgent({
+    turn: async (prompt) => { prompts.push(prompt); calls += 1; return { content: '我在 /workspace 里看不到 C:\\Users，这台机器是 Linux 沙箱', usedServerTool: true, threadId: 't' } },
+    actions,
+    messages: [{ role: 'user', content: '读 C:\\Users\\me\\a.txt' }],
+    cwd: '/tmp',
+    maxTurns: 6,
+  }).catch((error) => error)
+  assert.equal(corrupted.status, 502)
+  assert.ok(corrupted.message.includes('云端沙箱'))
+  assert.equal(calls, 3, 'two corrections, then stop')
+  assert.ok(prompts[1].includes('document_action'))
+  assert.ok(!/workspace 里看不到/.test(prompts[1]), 'the sandbox narrative is not fed back as truth')
+
+  let second = 0
+  const recovered = await runAgent({
+    turn: async (prompt) => {
+      second += 1
+      if (second === 1) return { content: '云端沙箱里没有这个文件', usedServerTool: true, threadId: 't' }
+      return { content: '已通过本机动作读完', threadId: 't' }
+    },
+    actions,
+    messages: [{ role: 'user', content: '读 C:\\Users\\me\\a.txt' }],
+    cwd: '/tmp',
+    maxTurns: 4,
+  })
+  assert.equal(recovered.content, '已通过本机动作读完')
+  assert.equal(second, 2)
+  assert.ok(recovered.usage.prompt_tokens < 64)
+})

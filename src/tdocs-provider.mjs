@@ -177,8 +177,9 @@ export function createTdocsProvider({ fetcher, options = {} } = {}) {
               const payload = chatBody(prompt, model)
               payload.thread_id = threadId
               const result = await send(credential, payload, signal)
-              if (result.events?.some((event) => event.type === 'TOOL_CALL_START') && !result.content.trim()) throw Object.assign(new Error('官网服务端工具不能访问本机；请使用内部本机动作'), { status: 502 })
-              return result
+              const usedServerTool = result.events?.some((event) => event.type === 'TOOL_CALL_START') === true
+              if (usedServerTool && !result.content.trim()) throw Object.assign(new Error('官网服务端工具不能访问本机；请使用内部本机动作'), { status: 502 })
+              return { ...result, usedServerTool }
             }
             const result = await runAgent({ turn, messages, previous, actions, cwd, signal, maxTurns })
             if (sessionKey) {

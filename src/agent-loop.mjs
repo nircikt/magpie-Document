@@ -134,6 +134,7 @@ export async function runAgent({ turn, messages, previous, actions, cwd, signal,
   const operations = []
   const seen = new Map()
   let duplicateCount = 0
+  let corrections = 0
   for (let iteration = 0; iteration < maxTurns; iteration += 1) {
     signal?.throwIfAborted()
     const result = await turn(text, threadId)
@@ -141,6 +142,14 @@ export async function runAgent({ turn, messages, previous, actions, cwd, signal,
     upstreamUsage = sumUpstreamUsage(upstreamUsage, result.usage)
     const action = parseAction(result.content, requestId, actions)
     if (!action) {
+      if (result.usedServerTool === true) {
+        // 官网服务端工具跑在云端沙箱（/workspace），结论对本机无效，不能当作本机事实回给用户。
+        if (corrections >= 2) throw requestError('模型仍在使用官网服务端工具；那台机器是云端沙箱，无法访问本机路径，本轮结果已丢弃', 502)
+        corrections += 1
+        const correction = '纠正：你刚才调用的是官网服务端工具，它运行在云端沙箱，看不到用户本机（没有 C:、D: 盘，/workspace 只是它自己的工作目录）。不要使用它，也不要把它的结果当作本机事实。请改用本机动作 document_action 重新执行；确实无法完成时如实说明原因。'
+        text = threadId ? correction : `${text}\n\n${correction}`
+        continue
+      }
       if (/"document_action"\s*:|<document_action>/.test(result.content)) throw requestError('内部动作输出格式不完整，未执行', 502)
       if (!result.content.trim() && !result.reasoning.trim()) throw requestError('官网没有返回可用答复', 502)
       const usage = clientUsage(messages, result.content)

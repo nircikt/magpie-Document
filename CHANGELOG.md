@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.3
+
+- 阻止模型拿“官网服务端 Terminal（云端沙箱）”的结果冒充本机事实。上游网关本身是一个带 Terminal/Fetch 等工具的 agent，模型偶尔会去调它：那台机器是云端 Linux（`/workspace`，没有 C:/D:），于是回答“我在云端沙箱里、看不到你 Windows 的文件”。这与插件自己的 `file_list/file_read/shell_exec` 是两套东西。
+- `tdocs-provider` 把上游事件里是否出现 `TOOL_CALL_START` 标成 `usedServerTool`；`runAgent` 见到它就丢弃该答复、注入纠正（“你刚才用的是云端沙箱，改用 document_action 重做”），最多纠正 2 次后返回 502 并说明原因，不再把云端结论回给用户。离线用例覆盖“纠正后恢复”和“两次仍不改则报错”两条路径。
+- 实测背景：同一网关下，插件直连模式能真实列出 `C:\Users\c` 并读出 `.gitconfig`；经 magpie 宿主运行时插件进程看到的是被宿主隔离/重定向的目录视图（只列出 `AppData`/`Documents`/`.MUMUNX`，`.gitconfig` ENOENT），D 盘可读。该宿主视图属平台行为，不在插件代码内。
+
 ## 1.3.2
 
 - 修复 `CONTEXT_WINDOW_EXCEEDED`：插件把官网内部循环每一轮的 `usage` 累加后，当作**单次请求**的 usage 返回给客户端。官网每次调用自带大量内部上下文（实测单次 5 万–20 万 token），一个 3–8 步的本机任务汇总后轻松超过宿主声明的 100 万窗口，pi-ai 的静默溢出判定（`input + cacheRead > contextWindow`）随即报 `pi-ai detected context overflow for model "group/document"`，DSH 还会先跑一次 compaction 再重试，形成 2–3 分钟的空转。
