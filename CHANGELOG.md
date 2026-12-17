@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.0
+
+- Remove host tool hooks and bridge modules; execute local actions inside the provider.
+- Preserve conversation roles and upstream threads with account/model isolation.
+- Fix SSE errors, usage token counts, cancellation, and quota parsing.
+- Add regression coverage for real file writes, readback, shell commands and multi-turn requests.
+
 ## 1.0.1
 
 - Fix Magpie provider registration by exporting `auth` and `provider` sections.

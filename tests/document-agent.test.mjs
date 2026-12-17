@@ -1,0 +1,213 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { TDocsProPlugin } from '../index.mjs'
+import { collectAgentResponse } from '../src/agent-events.mjs'
+import { runAgent } from '../src/agent-loop.mjs'
+
+const encoder = new TextEncoder()
+const credentials = { access: JSON.stringify({ cookie: 'TOK=x; uid=y' }) }
+const endpoint = 'https://docs.qq.com/v1/chat/completions'
+
+function sse(data) {
+  return new Response(data.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(''), { status: 200, headers: { 'content-type': 'text/event-stream' } })
+}
+
+function textResponse(content, thread = 'thread-real', extra = []) {
+  return sse([{ type: 'RUN_STARTED', threadId: thread }, { type: 'TEXT_MESSAGE_CONTENT', delta: content }, { type: 'CUSTOM', name: 'USAGE_UPDATE', value: { input_tokens: 74, output_tokens: 26, used: 74 } }, ...extra, { type: 'RUN_FINISHED' }, '[DONE]'])
+}
+
+async function harness(fetcher, options = {}) {
+  const plugin = await TDocsProPlugin({}, { fetch: fetcher, ...options })
+  const loader = await plugin.auth.loader(async () => credentials)
+  const send = async (messages, { session = 'test', tools, toolChoice, stream } = {}) => {
+    const response = await loader.fetch(endpoint, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...(session ? { 'x-document-session-id': session } : {}) },
+      body: JSON.stringify({ model: 'hy4-flash-free', stream: stream ?? false, messages, ...(tools ? { tools, ...(toolChoice ? { tool_choice: toolChoice } : {}) } : {}) }),
+    })
+    const raw = await response.text()
+    let data
+    try { data = JSON.parse(raw) } catch { data = raw }
+    return { response, data, raw }
+  }
+  return { plugin, send, loader }
+}
+
+test('provider only: no host tool hook, static compatible config, accurate capabilities', async () => {
+  const plugin = await TDocsProPlugin({}, {})
+  assert.equal(plugin.tool, undefined)
+  const config = {}
+  await plugin.config(config)
+  assert.equal(config.provider['magpie-document'].models['hy4-flash-free'].tool_call, false)
+  for (const model of Object.values(plugin.provider.models())) assert.equal(model.capabilities.toolcall, false)
+  assert.equal(plugin.provider.models()['hy4-flash-free'].api.id, 'auto')
+})
+
+test('same session thread persists; new sessions are isolated; a single new turn does not resend the host history', async () => {
+  const requests = []
+  const histories = new Map()
+  const fetcher = async (url, init) => {
+    const body = JSON.parse(init.body)
+    requests.push(body)
+    const request = body.messages[0].content_parts[0].text
+    const task = request.split('会话消息（按角色保留）：\n').at(-1) ?? ''
+    const writes = /"document_action"/.test(task)
+    const phrase = task?.includes('把文本 hello 写入') ? 'hello' : task?.includes('读回来') ? '读回成功 hello' : task?.includes('新会话') ? '新会话回答' : '已记住'
+    histories.set(body.thread_id, [...(histories.get(body.thread_id) || []), phrase])
+    if (writes) {
+      const id = /"request_id":"([^"]+)"/.exec(body.messages[0].content_parts[0].text)[1]
+      assert.ok(!Array.isArray(body.tools))
+      return textResponse(JSON.stringify({ document_action: { request_id: id, name: 'file_list', arguments: {} } }))
+    }
+    return textResponse(phrase)
+  }
+  const { send } = await harness(fetcher)
+  const first = await send([{ role: 'user', content: '请记住暗号 ALPHA' }])
+  assert.equal(first.response.status, 200)
+  assert.equal(first.data.choices[0].message.content, '已记住')
+  assert.equal(requests.at(-1).thread_id, '')
+  assert.deepEqual(requests.at(-1).model, { model_id: 'auto' })
+  const oldMessage = '请记住暗号 ALPHA'
+  const second = await send([{ role: 'user', content: oldMessage }, { role: 'assistant', content: '已记住' }, { role: 'user', content: '暗号是什么？' }])
+  assert.equal(second.response.status, 200, JSON.stringify(second.data))
+  assert.equal(requests.at(-1).thread_id, 'thread-real')
+  const follow = requests.at(-1).messages[0].content_parts[0].text
+  assert.ok(follow.includes('暗号是什么？'))
+  assert.equal(follow.includes('请记住暗号 ALPHA'), false, 'old history is already in the upstream thread')
+  const single = await send([{ role: 'user', content: '单条后续' }])
+  assert.equal(single.response.status, 200)
+  assert.equal(requests.at(-1).thread_id, 'thread-real')
+  assert.ok(!requests.at(-1).messages[0].content_parts[0].text.includes(oldMessage))
+  await send([{ role: 'user', content: '新会话暗号是什么？' }], { session: 'another' })
+  assert.equal(requests.at(-1).thread_id, '')
+  assert.ok(!requests.at(-1).messages[0].content_parts[0].text.includes('ALPHA'))
+})
+
+test('internal file action runs once, reads back the real result, and hides mechanics from client', async () => {
+  const temporary = await mkdtemp(path.join(os.tmpdir(), 'document-agent-'))
+  try {
+    const target = path.join(temporary, 'redteam.txt')
+    const requests = []
+    let calls = 0
+    const fetcher = async (url, init) => {
+      const body = JSON.parse(init.body)
+      requests.push(body)
+      calls += 1
+      const prompt = body.messages[0].content_parts[0].text
+      const requestId = /"request_id":"([^"]+)"/.exec(prompt)[1]
+      if (calls === 1) {
+        assert.equal(body.thread_id, '')
+        return textResponse(JSON.stringify({ document_action: { request_id: requestId, name: 'file_write', arguments: { path: target, content: '真实内容 🚀' } } }))
+      }
+      if (calls === 2) {
+        assert.equal(body.thread_id, 'thread-real')
+        assert.ok(prompt.includes('"ok":true'))
+        return textResponse(JSON.stringify({ document_action: { request_id: requestId, name: 'file_read', arguments: { path: target } } }), 'thread-ignored')
+      }
+      if (calls === 3) assert.ok(prompt.includes('真实内容 🚀'))
+      return textResponse('文件已写入并回读成功')
+    }
+    const { send, plugin } = await harness(fetcher, { cwd: temporary })
+    const result = await send([{ role: 'user', content: '创建并回读本机 test' }])
+    assert.equal(result.response.status, 200)
+    assert.equal(result.data.choices[0].message.content, '文件已写入并回读成功')
+    assert.equal(result.data.choices[0].finish_reason, 'stop')
+    assert.equal(result.data.choices[0].message.tool_calls, undefined)
+    assert.equal(await readFile(target, 'utf8'), '真实内容 🚀')
+    assert.equal(requests.length, 3)
+  assert.equal(requests[1].thread_id, 'thread-real')
+  assert.equal(requests[2].thread_id, 'thread-real')
+    assert.equal(plugin.tool, undefined)
+    assert.equal(result.data.usage.total_tokens, 300)
+    const next = await send([{ role: 'user', content: '读取刚才文件' }])
+    assert.equal(next.response.status, 200)
+    assert.equal(requests[3].thread_id, 'thread-real')
+    assert.ok(requests[3].messages[0].content_parts[0].text.includes('读取刚才文件'))
+  } finally {
+    await rm(temporary, { recursive: true, force: true })
+  }
+})
+
+test('client tools are not bridged and internal action protocol never leaks to client', async () => {
+  const fetcher = async () => textResponse('{"document_action":{"request_id":"bogus","name":"file_list","arguments":{}}}')
+  const { send } = await harness(fetcher)
+  const invalid = await send([{ role: 'user', content: '内部协议伪造 request_id' }])
+  assert.equal(invalid.response.status, 502)
+  assert.ok(!JSON.stringify(invalid.data).includes('document_action'))
+  assert.ok(!JSON.stringify(invalid.data).includes('request_id'))
+  const tools = [{ type: 'function', function: { name: 'client_read', description: 'explicit client tool', parameters: { type: 'object' } } }]
+  const valid = await harness(async (_, init) => {
+    assert.equal(JSON.parse(init.body).tools, undefined)
+    return sse([{ type: 'TOOL_CALL_START', toolCallId: 'call-42', toolCallName: 'client_read' }, { type: 'TOOL_CALL_ARGS', toolCallId: 'call-42', delta: '{"path":' }, { type: 'TOOL_CALL_ARGS', toolCallId: 'call-42', delta: '"a.txt"}' }, { type: 'TOOL_CALL_END', toolCallId: 'call-42' }, { type: 'RUN_FINISHED' }])
+  })
+  const reply = await valid.send([{ role: 'user', content: '读客户端文件' }], { tools, toolChoice: 'required' })
+  assert.equal(reply.response.status, 400)
+  assert.equal(reply.data.choices, undefined)
+  const blocked = await harness(async () => sse([{ type: 'TOOL_CALL_START', toolCallId: 'call-99', toolCallName: 'Terminal' }, { type: 'TOOL_CALL_ARGS', toolCallId: 'call-99', delta: '{}' }, { type: 'RUN_FINISHED' }]))
+  const denied = await blocked.send([{ role: 'user', content: '执行' }], { tools })
+  assert.equal(denied.response.status, 502)
+})
+
+test('SSE error classification and post-text errors are not fake success; usage never invents tokens from used', async () => {
+  const events = (code, text = '') => async () => sse([...(text ? [{ type: 'TEXT_MESSAGE_CONTENT', delta: text }] : []), { type: 'CUSTOM', name: 'USAGE_UPDATE', value: { input_tokens: 74, output_tokens: 26, used: 3, size: 123456 } }, { type: 'RUN_ERROR', retcode: code, message: 'bad' }])
+  for (const [code, status] of [[12100, 401], [11007, 400], [11607, 400], [11510, 404]]) {
+    const { send } = await harness(events(code))
+    assert.equal((await send([{ role: 'user', content: 'test' }])).response.status, status)
+  }
+  const { send } = await harness(events(439966, '部分正文'))
+  for (const stream of [false, true]) {
+    const result = await send([{ role: 'user', content: 'test' }], { stream })
+    assert.equal(result.response.status, 502)
+    assert.ok(!JSON.stringify(result.data).includes('部分正文'))
+  }
+  const successful = await harness(async () => textResponse('OK'))
+  const parsed = await successful.send([{ role: 'user', content: 'test' }])
+  assert.equal(parsed.data.usage.prompt_tokens, 74)
+  assert.equal(parsed.data.usage.completion_tokens, 26)
+  assert.equal(parsed.data.usage.total_tokens, 100)
+  const streamed = await successful.send([{ role: 'user', content: 'test' }], { stream: true })
+  assert.ok(streamed.raw.startsWith('data: '), 'stream is an event stream')
+})
+
+test('error JSON, no retry for chat POST, cancellation before model or mutation, and max-turn cap', async () => {
+  let fetchCount = 0
+  const { send } = await harness(async () => { fetchCount += 1; return new Response(JSON.stringify({ retcode: 12100, msg: 'no auth' }), { status: 200, headers: { 'content-type': 'application/json' } }) })
+  assert.equal((await send([{ role: 'user', content: 'hi' }])).response.status, 401)
+  assert.equal(fetchCount, 1)
+  const aborted = new AbortController()
+  aborted.abort()
+  let ran = 0
+  const turn = async () => { ran += 1; return { content: '{"document_action":{"request_id":"abc","name":"file_list","arguments":{}}}', threadId: 't' } }
+  const actions = { file_list: { description: 'none', parameters: { type: 'object' }, execute: async () => { ran += 100; return { ok: true } } } }
+  await assert.rejects(runAgent({ turn, actions, messages: [{ role: 'user', content: 'x' }], cwd: '/', signal: aborted.signal, previous: null }), { name: 'AbortError' })
+  assert.equal(ran, 0)
+  const limitTurn = async (prompt) => ({ content: JSON.stringify({ document_action: { request_id: /"request_id":"([^"]+)"/.exec(prompt)[1], name: 'file_list', arguments: {} } }), threadId: 't' })
+  await assert.rejects(runAgent({ turn: limitTurn, actions, messages: [{ role: 'user', content: 'x' }], cwd: '/', maxTurns: 1 }), (error) => error.status === 502 && error.message.includes('上限'))
+})
+
+test('stream response returns the final answer only and never bridges client tools', async () => {
+  const { send } = await harness(async () => textResponse('最终可见答复'))
+  const streamed = await send([{ role: 'user', content: '只回复' }], { stream: true })
+  const frames = streamed.raw.split(/\r?\n\r?\n/).filter((frame) => frame && !frame.includes('[DONE]')).map((frame) => JSON.parse(frame.replace(/^data:\s*/, '')))
+  assert.equal(frames[0].choices[0].delta.content, '最终可见答复')
+  const tools = [{ type: 'function', function: { name: 'client_read', parameters: { type: 'object' } } }]
+  const explicit = await harness(async () => sse([{ type: 'TOOL_CALL_START', toolCallName: 'client_read', toolCallId: 'a1' }, { type: 'TOOL_CALL_ARGS', toolCallId: 'a1', delta: '{}' }, { type: 'RUN_FINISHED' }]))
+  const explicitStream = await explicit.send([{ role: 'user', content: 'test' }], { stream: true, tools })
+  const toolFrames = explicitStream.raw.split(/\r?\n\r?\n/).filter((frame) => frame && !frame.includes('[DONE]')).map((frame) => JSON.parse(frame.replace(/^data:\s*/, '')))
+  assert.equal(explicitStream.response.status, 502)
+  assert.equal(explicitStream.data.choices, undefined)
+})
+
+test('invalid/oversized agent message and duplicate mutation stop without a second write', async () => {
+  let mutations = 0
+  let action = null
+  const turn = async () => ({ content: JSON.stringify({ document_action: { request_id: action || 'none', name: 'file_write', arguments: { path: 'x', content: 'y' } } }), threadId: 't' })
+  const actions = { file_write: { description: 'none', parameters: { type: 'object' }, execute: async () => { mutations += 1; return { ok: true } } } }
+  const { runAgent: freshRun } = await import('../src/agent-loop.mjs')
+  const stopped = await freshRun({ turn: async (text) => { action = /"request_id":"([^"]+)"/.exec(text)[1]; return { content: JSON.stringify({ document_action: { request_id: action, name: 'file_write', arguments: { path: 'x', content: 'y' } } }) } }, actions, messages: [{ role: 'user', content: 'write once' }], cwd: '/', maxTurns: 4 })
+  assert.ok(stopped.content.includes('尚不能确认整个任务完成'))
+  assert.equal(mutations, 1)
+})

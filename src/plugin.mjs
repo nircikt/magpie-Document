@@ -1,50 +1,26 @@
-import { createBrowserBridgeTools } from './browser-bridge.mjs'
-import { createFileBridgeTools } from './file-bridge.mjs'
-import { createGithubBridgeTools } from './github-bridge.mjs'
 import { createTdocsProvider } from './tdocs-provider.mjs'
-import { ok, tool } from './util.mjs'
-import { LIMITS } from './constants.mjs'
-
-function capabilityTool() {
-  return {
-    capabilities: tool(
-      'Report exact local tool capabilities, permissions, and limits. Read-only and safe for diagnostics.',
-      {},
-      [],
-      async () => ok({
-        ok: true,
-        plugin: 'magpie-Document',
-        version: '1.1.3',
-        permissions: {
-          localFilesystem: 'read/write/delete across all local directories',
-          browser: 'http(s) fetch and visible-text extraction',
-          github: 'gh CLI read/write/push under current local login',
-        },
-        limits: LIMITS,
-      }),
-    ),
-  }
-}
+import { API_BASE, MODELS, PROVIDER, PROVIDER_NAME } from './constants.mjs'
 
 export function createPlugin(input = {}, options = {}) {
-  const fetcher = typeof options?.fetch === 'function' ? options.fetch : null
+  const fetcher = typeof options?.fetch === 'function' ? options.fetch : globalThis.fetch
   const provider = createTdocsProvider({ fetcher, options })
   const { models, ...auth } = provider
 
   return {
+    async config(config) {
+      config.provider ??= {}
+      config.provider[PROVIDER] ??= { name: PROVIDER_NAME, npm: '@ai-sdk/openai-compatible', api: API_BASE, models: Object.fromEntries(Object.entries(MODELS).map(([name, model]) => {
+        const { toolcall, api, ...entry } = model
+        return [name, { ...entry, tool_call: false }]
+      })) }
+    },
     auth,
     provider: {
-      id: provider.provider,
-      name: provider.name,
+      id: PROVIDER,
+      name: PROVIDER_NAME,
       models,
     },
-    tool: {
-      ...capabilityTool(),
-      ...createFileBridgeTools(),
-      ...createBrowserBridgeTools({ fetcher }),
-      ...createGithubBridgeTools(),
-    },
-    _internal: Object.freeze({ plugin: 'magpie-Document', version: '1.1.3' }),
+    _internal: Object.freeze({ plugin: 'magpie-Document', version: '1.2.0' }),
   }
 }
 

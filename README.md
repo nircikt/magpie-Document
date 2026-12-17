@@ -1,38 +1,38 @@
-# magpie-Document
+# 腾讯文档 Document
 
-腾讯文档Document 的反代插件。
+腾讯文档模型反代与插件内部执行层：插件执行本机动作、回传真实结果，再返回最终答复。没有工具桥，不注册宿主工具。
 
-为 Magpie 提供腾讯文档模型反代能力，并附带本机文件、浏览器读取和 GitHub 工具桥。
+## 安装与登录
 
-## Install
-
-```bash
+```sh
 magpie plugin add github:nircikt/magpie-Document
+magpie plugin login magpie-document
 ```
 
-## Sign in
+登录导入 Cookie / Cookie JSON；升级保留已有账号。
 
-```bash
-magpie plugin login tdocs-pro
+## 能力
+
+- 文本聊天、三个已发现模型、积分额度。
+- 内部执行目录列表、UTF-8 文件读写和精确修改、PowerShell（其他系统用 sh）、HTTP 网页读取。
+- 不将文件访问限制在项目目录；GitHub 操作通过本机 `git` / `gh` 完成，使用其现有登录。
+- 保留多轮角色和历史。传入 `x-document-session-id` 可复用官网线程，按账号与模型隔离；无标识时根据完整消息历史重建，不共享默认线程。
+- 最多 8 个内部模型回合；本机命令支持取消和 60 秒超时，结果未知不自动重试。
+
+## 使用示例
+
+“读取 `D:\资料\说明.txt`，把其中唯一的‘旧标题’改成‘新标题’，再读回来确认。”
+
+“修改 `D:\资料\报告.docx` 中的标题。先检查本机可用的 Office 或文档处理库，保留原文件并另存副本，修改后验证；没有可用程序就如实说明，不要将 docx 当文本覆盖。”
+
+## 边界与验证
+
+- Office 编辑依赖本机程序或库，本插件不内置 Office 引擎。
+- HTTP 读取不是交互浏览器，不执行网页脚本、不带腾讯文档 Cookie。
+- 不声明官网支持任意客户端工具协议；本机操作由插件内部执行。
+- 内部执行消耗多轮官网请求，动作选择仍受模型行为影响。口头回答“已修改”不能替代文件回读。
+- 本次验证包含离线回归、真实多轮记忆、真实文本文件写入和回读；不宣称所有 Office 格式或所有模型已验证。
+
+```sh
+npm test
 ```
-
-## Capabilities
-
-- Provider: chat-compatible `/chat/completions`, `/models`, usage, browser/API sign-in.
-- Local files: list, read, write, exact patch, delete, copy across all local directories with full path access.
-- Browser: open http(s) pages and extract visible text; no scripts are executed.
-- GitHub: check login, read files, write one file, or push multiple local files in one commit via `gh`.
-- Diagnostics: `capabilities` reports permissions and limits.
-
-## Security
-
-- Credentials stay with Magpie; no token is written into files or logs.
-- File writes are atomic; `old_text` patching refuses ambiguous matches.
-- Browser access allows only `http(s)` and strips scripts/styles.
-- GitHub actions use the local `gh` login and do not embed tokens.
-- All mutating operations are written to stderr as JSON audit events.
-
-## Tools
-
-`capabilities`, `file_list`, `file_read`, `file_write`, `file_patch`, `file_delete`, `file_copy`, `browser_open`, `browser_read`, `http_json`, `github_status`, `github_read`, `github_write`, `github_push`.
-

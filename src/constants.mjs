@@ -12,24 +12,32 @@ export const LIMITS = Object.freeze({
   requestTimeoutMs: 60000,
 })
 
+const TEXT = Object.freeze({ text: true, image: false, audio: false, video: false, pdf: false })
+
 export const MODELS = Object.freeze({
   'hy4-flash-free': {
     id: 'hy4-flash-free',
     name: 'Hunyuan 4 Flash',
     limit: { context: 1000000, output: 40000 },
-    capabilities: { reasoning: true, input: { text: true, image: true }, output: { text: true }, toolcall: true },
+    toolcall: false,
+    api: { id: 'auto', url: API_BASE, npm: '@ai-sdk/openai-compatible' },
+    capabilities: { reasoning: true, input: TEXT, output: TEXT, toolcall: false, attachment: false },
   },
   'deepseek-v4.1-flash': {
     id: 'deepseek-v4.1-flash',
     name: 'DeepSeek V4.1 Flash',
     limit: { context: 1000000, output: 40000 },
-    capabilities: { reasoning: true, input: { text: true, image: true }, output: { text: true }, toolcall: true },
+    toolcall: false,
+    api: { id: 'deepseek-v4.1-flash', url: API_BASE, npm: '@ai-sdk/openai-compatible' },
+    capabilities: { reasoning: true, input: TEXT, output: TEXT, toolcall: false, attachment: false },
   },
   'deepseek-v4-pro': {
     id: 'deepseek-v4-pro',
     name: 'DeepSeek V4 Pro',
     limit: { context: 300000, output: 40000 },
-    capabilities: { reasoning: false, input: { text: true, image: false }, output: { text: true }, toolcall: false },
+    toolcall: false,
+    api: { id: 'deepseek-v4-pro', url: API_BASE, npm: '@ai-sdk/openai-compatible' },
+    capabilities: { reasoning: false, input: TEXT, output: TEXT, toolcall: false, attachment: false },
   },
 })
 
