@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.1
+
+- Stop the model from claiming it runs in a cloud sandbox: the local-execution manual now carries an explicit fact-correction block ("you run on the user's machine, file_list/file_read/shell_exec act on the real filesystem, no /workspace-only limit"), so capability questions are answered from a real action result instead of a guess.
+- Broaden `isLocalTask` triggers: capability questions (能读/能否读/能不能看/看得到/读不读/沙箱/本机/工作目录/cwd), Unix-style paths (`[A-Za-z]:/`, `/workspace`, `/home/`, `/tmp/`) and `.jsonl` now route into local-execution mode.
+- Live evidence: asking "你可以读取本机文件嘛" now runs `file_list` on the user's home directory and answers from the listing; asking for the D drive lists real entries and reads a real `.txt`.
+
 ## 1.3.0
 
 - Support image input: OpenAI `image_url` and Anthropic `image` content parts are bridged to the upstream instead of rejected with HTTP 415.
