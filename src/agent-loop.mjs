@@ -50,7 +50,11 @@ export function renderMessages(messages) {
 
 export function isLocalTask(messages) {
   const latest = [...messages].reverse().find((message) => message.role === 'user')
-  return /(?:(?<![A-Za-z])[A-Za-z]:[\\/]|\\\\|~[\\/]|(?<![A-Za-z])(?:[A-Za-z]:\/|\/workspace|\/home\/|\/tmp\/))|(?:读取|读一下|打开|列出|列目录|列出目录|修改|编辑|写入|保存|另存|创建文件|删除文件|复制文件|移动文件|运行命令|执行命令|推送|提交代码|本机文件|本地文件|本机目录|本地目录|本机磁盘|文件夹|目录|磁盘|能读|能看|能否读|能否看|能不能读|能不能看|可以读|读不读|看得到|读取能力|本机|本地|沙箱|工作目录|cwd|盘符|装了哪些|安装了什么|装了什么|电脑上|电脑里|机器上|设备上|\.docx?\b|\.xlsx?\b|\.pptx?\b|\.pdf\b|\.txt\b|\.mjs\b|\.jsonl?\b)/i.test(messageText(latest?.content))
+  const text = messageText(latest?.content)
+  // 路径 / 环境变量 / UNC 是硬证据
+  if (/(?<![A-Za-z])[A-Za-z]:[\\/]|\\\\|~[\\/]|(?<![A-Za-z])\/(?:workspace|home|tmp)\/|\$env:|%[A-Za-z_][A-Za-z0-9_]*%/.test(text)) return true
+  // 其余只认“明确指向这台机器”的名词，不认光秃秃的动词：「列出来给我」里的“列出”不是本机任务
+  return /本机|本地(?:文件|目录|磁盘|电脑|机器|路径|环境)|沙箱|工作目录|\bcwd\b|盘符|磁盘|文件夹|目录|电脑上|电脑里|机器上|设备上|装了哪些|安装了什么|装了什么|运行命令|执行命令|命令行|终端|\bPowerShell\b|\bcmd\b/i.test(text)
 }
 
 // “你能读本机文件吗”这类能力问句不会让模型发动作，它直接照搬腾讯文档的人设拒绝。
@@ -155,6 +159,9 @@ export function looksLikeFabricatedNarrative(text) {
   return SANDBOX_NARRATIVE.test(String(text))
 }
 
+// 内部实现细节（动作名、字段名、执行器）不该出现在给用户的答复里。
+const INTERNAL_LEAK = /document_action|internal_tool_parser|request_?id|\bfile_(?:list|read|write|edit|delete|append)\b|\bshell_exec\b|本机执行器|本机通道|执行器|内部动作|内部工具/i
+
 function actionCandidates(content) {
   const bodies = []
   for (const name of TOOL_TAG_NAMES) {
@@ -251,6 +258,7 @@ export async function runAgent({ turn, messages, previous, actions, cwd, signal,
   let probeOutcome = null
   let parserCorrections = 0
   let finalCorrections = 0
+  let leakCorrections = 0
 
   // 确定性本地路由（magpie-plugin K23）：能解析出唯一只读目标的请求直接本机执行，零上游。
   // 工具结果回合绝不走这里，否则 agent 循环会把原始问题反复重发。
@@ -327,9 +335,27 @@ export async function runAgent({ turn, messages, previous, actions, cwd, signal,
         traceUpstreamCost(upstreamUsage, usage)
         return { content, reasoning: '', usage, upstreamUsage, threadId, operations, messages: [...rendered, JSON.stringify({ role: 'assistant', content })] }
       }
-      if (localTask && operations.length === 0 && !(capability && probed) && (probed || Boolean(actions.file_list))) {
-        // 零操作即不采纳：本机任务一条动作都没执行，它的文字一律不当结论（能力问句有实测基准时除外）。
+      // 模型把内部动作名/字段/执行器说给用户听：先纠正一次，改不掉就不展示这段文字。
+      const leakText = String(result.content)
+      if (INTERNAL_LEAK.test(leakText) && leakCorrections < 1) {
+        leakCorrections += 1
+        const fix = '你的答复把内部实现细节（动作名、字段名、request_id、执行器等）暴露给了用户，这是不允许的。请用自然语言直接回答用户的问题，完全不要提这些内部名称；这件事做不到就用一句简短的话如实说明，不要解释内部原因。'
+        text = threadId ? fix : `${text}\n\n${fix}`
+        continue
+      }
+      const explainOnly = /^\s*(?:仅解释|只解释)[，,、]?\s*(?:不操作本机|不动本机)/.test(leakText)
+      if (localTask && operations.length === 0 && !(capability && probed) && !explainOnly && (probed || Boolean(actions.file_list))) {
+        // 零操作即不采纳：本机任务一条动作都没执行，它的文字一律不当结论（能力问句有实测基准、或明说“只解释”时除外）。
         const content = `本轮模型没有执行任何本机动作，它的回答未采纳。\n${probeFacts(probeOutcome)}\n要读文件、列目录或跑命令，直接给路径或命令（例如「读一下 D:\\a.txt」「列出 D:\\」）；如果只是想要解释、不需要动本机，请说明「只解释，不操作本机」。`
+        const usage = clientUsage(messages, content)
+        traceUpstreamCost(upstreamUsage, usage)
+        return { content, reasoning: '', usage, upstreamUsage, threadId, operations, messages: [...rendered, JSON.stringify({ role: 'assistant', content })] }
+      }
+      if (INTERNAL_LEAK.test(leakText)) {
+        // 纠正过一次仍然泄漏：不把内部协议文本交给用户。
+        const content = localTask || probed
+          ? `本轮没有可核验的本机执行结果，模型关于内部动作/接口的说法未采纳。\n${probeFacts(probeOutcome)}`
+          : '模型这次返回了内部协议内容，已隐藏。请重试，或把问题换个说法。'
         const usage = clientUsage(messages, content)
         traceUpstreamCost(upstreamUsage, usage)
         return { content, reasoning: '', usage, upstreamUsage, threadId, operations, messages: [...rendered, JSON.stringify({ role: 'assistant', content })] }

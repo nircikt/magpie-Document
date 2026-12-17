@@ -29,3 +29,4 @@
 {"text":"你好","expect":"upstream"}
 {"text":"读一下 D:\\ascii.ps1 前 10 行","expect":"route:file_read:D:\\ascii.ps1"}
 {"text":"列出 D:\\DSH NEXT 这个目录","expect":"route:file_list:D:\\DSH NEXT"}
+{"text":"全网找免费可以获取云电脑的渠道 找出来列出来给我 注册的方式 怎么登录 网站 云电脑配置 是不是永久免费","expect":"upstream"}

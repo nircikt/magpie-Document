@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtemp, writeFile, rm } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { runAgent } from '../src/agent-loop.mjs'
+import { runAgent, isLocalTask } from '../src/agent-loop.mjs'
 import { createLocalActions } from '../src/local-actions.mjs'
 import { resolveLocalRoute } from '../src/local-route.mjs'
 
@@ -196,4 +196,37 @@ test('directory suffix words are not part of the routed path', async () => {
   const actions = createLocalActions({ cwd: process.cwd() })
   assert.equal(resolveLocalRoute({ text: '列出 D:\\DSH NEXT 这个目录', actions })?.arguments.path, 'D:\\DSH NEXT')
   assert.equal(resolveLocalRoute({ text: '列出 D:\\DSH NEXT 目录', actions })?.arguments.path, 'D:\\DSH NEXT')
+})
+
+test('web research questions are not misread as local tasks (the "列出来" case)', async () => {
+  const actions = createLocalActions({ cwd: os.tmpdir() })
+  const q = '全网找免费可以获取云电脑的渠道 找出来列出来给我 注册的方式 怎么登录 网站 云电脑配置 是不是永久免费'
+  assert.equal(isLocalTask([{ role: 'user', content: q }]), false)
+  assert.equal(resolveLocalRoute({ text: q, actions }), null)
+  const { turn, calls } = upstream('可以参考以下渠道……')
+  const result = await runAgent({ turn, actions, messages: [{ role: 'user', content: q }], cwd: os.tmpdir() })
+  assert.equal(calls.length, 1)
+  assert.equal(result.content, '可以参考以下渠道……')
+  assert.ok(!JSON.stringify(calls[0]).includes('file_list'), 'no local probe may be injected into a web research question')
+})
+
+test('answers that expose internal action/protocol names are corrected, then hidden', async () => {
+  const actions = { file_list: { description: 'x', parameters: { type: 'object', properties: {} }, execute: async () => ({ ok: true }) } }
+  const leak = '我理解你要求我用本机动作重新执行，但当前我没有名为 document_action 的接口，请让执行器返回带 request_id 的结果，我再据此操作。'
+  let calls = 0
+  const clean = await runAgent({ turn: async () => ({ content: ++calls === 1 ? leak : '好的，接着说正题：……', threadId: 't' }), actions, messages: [{ role: 'user', content: '讲讲杭州适合徒步的路线' }], cwd: os.tmpdir() })
+  assert.equal(calls, 2)
+  assert.equal(clean.content, '好的，接着说正题：……')
+  let stubbornCalls = 0
+  const hidden = await runAgent({ turn: async () => { stubbornCalls += 1; return { content: leak, threadId: 't' } }, actions, messages: [{ role: 'user', content: '讲讲杭州适合徒步的路线' }], cwd: os.tmpdir() })
+  assert.equal(stubbornCalls, 2)
+  assert.match(hidden.content, /已隐藏/)
+  for (const token of ['document_action', 'request_id', 'file_list']) assert.ok(!hidden.content.includes(token), token)
+})
+
+test('an explicit explain-only answer passes the zero-action gate before the probe fires', async () => {
+  const actions = { file_list: { description: 'x', parameters: { type: 'object', properties: {} }, execute: async () => ({ ok: true }) } }
+  const r = await runAgent({ turn: async () => ({ content: '仅解释，不操作本机：这个文件需要管理员权限才能读取。', threadId: 't' }), actions, messages: [{ role: 'user', content: 'C:\\work 里这个文件为什么读不了' }], cwd: 'C:\\work' })
+  assert.match(r.content, /仅解释/)
+  assert.match(r.content, /需要管理员权限/)
 })
