@@ -19,11 +19,21 @@ const SHELL_FIRST_WORD = new Set(['dir', 'ls', 'get-childitem', 'gci', 'type', '
 const SHELL_DANGEROUS = /[|;&><`]|\$\(|\$\{/
 
 function cleanTarget(raw) {
-  const trimmed = String(raw ?? '').replace(QUOTES, '').replace(/[。．，,；;、!！：:]+$/g, '').trim()
+  const trimmed = stripQualifier(String(raw ?? '').replace(QUOTES, '').replace(/[。．，,；;、!！：:]+$/g, '').trim())
   if (!trimmed || /^\s*$/.test(trimmed)) return ''
   const drivePaths = trimmed.match(/(?<![A-Za-z])[A-Za-z]:[\\/]/g) ?? []
   if (drivePaths.length > 1) return ''
   return trimmed
+}
+
+// 「读一下 D:\a.txt 的前两行」里的「的前两行」不是路径的一部分；只裁掉明确的量词尾巴，不碰路径里的空格。
+function stripQualifier(value) {
+  let out = String(value)
+  const de = out.search(/\s+的(?![\\/])/)
+  if (de > 0) out = out.slice(0, de)
+  out = out.replace(/\s*(?:前|后|头|尾|开头|结尾)\s*(?:\d+|[一二三四五六七八九十百]+)?\s*(?:行|字节|字符|个字符|部分)?\s*$/, '')
+  out = out.replace(/\s*(?:内容|全文|全部|文本|整个文件)\s*$/, '')
+  return out.trim()
 }
 
 function isDirectoryish(target) {
@@ -75,12 +85,22 @@ function clip(value, limit) {
   return `${text.slice(0, limit)}\n…（已截断，原文 ${text.length} 字符）`
 }
 
+const CODE_HINTS = {
+  ENOENT: '路径不存在',
+  EACCES: '没有访问权限',
+  EPERM: '操作不被允许',
+  EISDIR: '这是目录，不是文件',
+  ENOTDIR: '这不是目录',
+  SIZE_LIMIT: '文件超过大小上限',
+  NOT_A_FILE: '不是普通文件',
+}
+
 // 只用真实执行结果陈述，不补任何推断。
 export function routeAnswer({ route, outcome }) {
   const action = route.name
   if (!outcome || outcome.ok !== true) {
-    const code = outcome?.code ?? 'LOCAL_ACTION_FAILED'
-    const message = outcome?.message ?? '本机执行失败'
+    const code = outcome?.error?.code ?? outcome?.code ?? 'LOCAL_ACTION_FAILED'
+    const message = CODE_HINTS[code] ?? outcome?.error?.message ?? outcome?.message ?? '本机执行失败'
     return `本机${action === 'file_list' ? '列目录' : action === 'file_read' ? '读文件' : '执行命令'}失败：${code} — ${message}`
   }
   if (action === 'file_read') {

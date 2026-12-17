@@ -80,3 +80,13 @@ test('tool-result turns never re-route (prevents the agent loop from resending t
   assert.equal(result.routed, undefined)
   assert.equal(calls.length, 1)
 })
+
+test('qualifier tails are stripped from routed paths and failures report the real code', async () => {
+  const actions = createLocalActions({ cwd: os.tmpdir() })
+  assert.deepEqual(resolveLocalRoute({ text: '读一下 D:\\DSH NEXT\\a.txt 的前两行', actions }).arguments, { path: 'D:\\DSH NEXT\\a.txt' })
+  assert.equal(resolveLocalRoute({ text: '列出 D:\\DSH NEXT 下的文件', actions }).arguments.path, 'D:\\DSH NEXT')
+  assert.equal(resolveLocalRoute({ text: '读一下 D:\\a.txt 的内容', actions }).arguments.path, 'D:\\a.txt')
+  const missing = await runAgent({ turn: noUpstream, actions, messages: [{ role: 'user', content: '读一下 D:\\definitely-missing-9f2a.txt' }], cwd: os.tmpdir() })
+  assert.match(missing.content, /ENOENT/)
+  assert.match(missing.content, /路径不存在/)
+})

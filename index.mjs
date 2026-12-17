@@ -4,5 +4,5 @@ export const TDocsProPlugin = createPlugin
 
 export const _internal = Object.freeze({
   plugin: 'magpie-Document',
-  version: '1.3.6',
+  version: '1.3.7',
 })

@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.7
+
+修正 1.3.6 路由的两个真实缺陷（真机 59ms 命中后暴露）：
+
+- **量词尾巴被当成路径**：`读一下 D:\ascii.ps1 的前两行` 把「的前两行」拼进路径导致 ENOENT。现在只裁掉明确的量词尾巴（`的…`、`前/后/头/尾 + 数字 + 行/字节/字符`、`内容/全文/全部/文本`），路径里本来就有的空格（`D:\DSH NEXT\…`）不受影响。
+- **失败文案丢掉原因**：动作失败返回的是 `{ok:false, error:{code,message}}`，路由层原来按扁平字段读，只显示 `LOCAL_ACTION_FAILED — 本机执行失败`。现在读嵌套 error，并对 `ENOENT/EACCES/EPERM/EISDIR/ENOTDIR/SIZE_LIMIT/NOT_A_FILE` 给中文提示，例如 `本机读文件失败：ENOENT — 路径不存在`。
+
+64 测试通过（新增量词与失败码用例）。
+
 ## 1.3.6
 
 加确定性本地路由（`src/local-route.mjs`，抄 magpie-plugin 技能 K23 与 `magpie-musicbuddy/src/localactions.mjs` 的思路，差别见下）：
