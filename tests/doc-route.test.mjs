@@ -230,3 +230,13 @@ test('an explicit explain-only answer passes the zero-action gate before the pro
   assert.match(r.content, /仅解释/)
   assert.match(r.content, /需要管理员权限/)
 })
+
+test('a good answer that merely mentions Linux/容器/沙箱 is not treated as a sandbox narrative', async () => {
+  const actions = createLocalActions({ cwd: os.tmpdir() })
+  const q = '全网找免费可以获取云电脑的渠道 找出来列出来给我 注册的方式 怎么登录 网站 云电脑配置 是不是永久免费'
+  const good = '真正永久免费的云电脑很少。Oracle Cloud Always Free 提供 Linux 实例，Linux 用 SSH 密钥登录，Windows 用 RDP；其他多是容器或浏览器沙箱的限时体验。'
+  const { turn, calls } = upstream(good)
+  const result = await runAgent({ turn, actions, messages: [{ role: 'user', content: q }], cwd: os.tmpdir() })
+  assert.equal(calls.length, 1)
+  assert.equal(result.content, good)
+})

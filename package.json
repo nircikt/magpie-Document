@@ -1,6 +1,6 @@
 {
   "name": "magpie-Document",
-  "version": "1.4.1",
+  "version": "1.4.2",
   "description": "腾讯文档的反代插件",
   "type": "module",
   "scripts": {

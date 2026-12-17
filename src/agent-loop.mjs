@@ -152,7 +152,9 @@ const ACTION_SHAPE = /"(?:action|tool|tool_name|name|function)"\s*:/
 const REQUEST_ID_KEY = /"request_?id"\s*:/
 const FOREIGN_MARKERS = /<\/?(?:tool_call|client_tool_call|document_action)>|<｜｜DSML｜｜|invoke\s+name\s*=/
 // 没有动作却断言“云端沙箱/看不到本机”的答复：这是它自己的执行环境，不是用户这台机器。
-const SANDBOX_NARRATIVE = /\/(?:workspace|root|home)(?=[\s/]|$)|Linux|Ubuntu|容器|沙箱|cloud sandbox|只能在腾讯文档|会话环境中?工作|(?:无法|不能|没(?:有|法))[^。！？\n]{0,8}(?:访问|读取|查看|看到|打开|操作)[^。！？\n]{0,10}(?:本机|你的?电脑|您的?电脑|你的?设备|您的?设备|你的?磁盘|本地文件|你的?文件|你电脑)|(?:看不到|读不到|访问不了)[^。！？\n]{0,10}(?:本机|你的?电脑|您的?电脑|你电脑|设备)/i
+// 只抓“模型在说自己的运行环境 / 自己没有本机能力”，不抓正文里出现的 Linux、容器、沙箱等话题词：
+//   「我是 Linux 沙箱，读不到你的 D 盘」→ 命中；「Oracle 免费实例用 Linux，SSH 登录」→ 不命中。
+const SANDBOX_NARRATIVE = /(?:我|本助手|我这边|我的(?:运行)?环境|当前(?:会话|环境)|这个会话)[^。！？\n]{0,24}(?:是|运行在|部署在|运行于|处于|只能|只有|仅能|使用)[^。！？\n]{0,20}(?:Linux|Ubuntu|沙箱|沙盒|容器|cloud sandbox|\/(?:workspace|root|home)(?=[\s/`'"。，、；：!！?？]|$))|(?:我|我的|自己的)[^。！？\n]{0,12}\/(?:workspace|root|home)(?=[\s/`'"。，、；：!！?？]|$)|只能在腾讯文档|(?:无法|不能|没(?:有|法))[^。！？\n]{0,8}(?:访问|读取|查看|看到|打开|操作)[^。！？\n]{0,10}(?:本机|你的?电脑|您的?电脑|你的?设备|您的?设备|你的?磁盘|本地文件|你的?文件|你电脑|你的?\s*[A-Za-z]:|[A-Za-z]:\s*盘)|(?:看不到|读不到|访问不了)[^。！？\n]{0,10}(?:本机|你的?电脑|您的?电脑|你电脑|设备|你的?\s*[A-Za-z]:|[A-Za-z]:\s*盘)/i
 
 // 供回归语料断言复用：这句话是不是“把模型自己的执行环境当成了用户机器”的说法。
 export function looksLikeFabricatedNarrative(text) {

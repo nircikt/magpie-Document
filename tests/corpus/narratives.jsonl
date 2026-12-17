@@ -8,3 +8,7 @@
 {"text":"已列出 D:\\（3 项）：[文件] a.txt","fabricated":false}
 {"text":"这个脚本用 PowerShell 写的，可以直接跑。","fabricated":false}
 {"text":"我没有直接访问你电脑上文件的能力。","fabricated":true}
+{"text":"免费云电脑多基于 Linux 容器技术：Linux 用 SSH 密钥登录，Windows 用 RDP，浏览器沙箱用于隔离。","fabricated":false}
+{"text":"Docker 容器和浏览器沙箱常用于隔离，Oracle 免费实例装的是 Ubuntu 系统。","fabricated":false}
+{"text":"我运行在云端沙箱里，看不到你的 C:、D: 盘。","fabricated":true}
+{"text":"沙箱里的 Bash 只能看到我自己上下文的 /workspace。","fabricated":true}
