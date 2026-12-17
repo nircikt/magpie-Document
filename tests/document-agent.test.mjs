@@ -281,3 +281,62 @@ test('cloud-sandbox server tools are refused: correction first, then a hard erro
   assert.equal(second, 2)
   assert.ok(recovered.usage.prompt_tokens < 64)
 })
+
+test('action JSON survives surrounding chatter and the action prompt uses the converter framing', async () => {
+  const writes = []
+  const actions = {
+    file_write: {
+      description: '写入本机文本文件',
+      parameters: { type: 'object', properties: { path: { type: 'string' }, content: { type: 'string' } } },
+      execute: async (args) => { writes.push(args); return { ok: true, bytes: args.content.length } },
+    },
+  }
+  const prompts = []
+  let calls = 0
+  let requestId = ''
+  const turn = async (prompt) => {
+    prompts.push(prompt)
+    calls += 1
+    requestId ||= /request_id 必须是 "([^"]+)"/.exec(prompt)?.[1] ?? ''
+    if (calls === 1) {
+      const call = JSON.stringify({ document_action: { request_id: requestId, name: 'file_write', arguments: { path: 'D:\\tmp\\x.txt', content: 'hi' } } })
+      return { content: `我先写入：\n\`\`\`json\n${call}\n\`\`\`\n写完再确认。`, threadId: 't' }
+    }
+    if (calls === 2) {
+      const call = JSON.stringify({ document_action: { request_id: requestId, name: 'file_write', arguments: { path: 'D:\\tmp\\y.txt', content: 'yo' } } })
+      return { content: `再补一个\n<document_action>\n${call}\n</document_action>\n`, threadId: 't' }
+    }
+    return { content: '两个文件都写好了', threadId: 't' }
+  }
+  const result = await runAgent({ turn, actions, messages: [{ role: 'user', content: '写两个本机文件 D:\\tmp\\x.txt 和 D:\\tmp\\y.txt' }], cwd: 'D:\\tmp' })
+  assert.equal(result.content, '两个文件都写好了')
+  assert.deepEqual(writes.map((write) => write.path), ['D:\\tmp\\x.txt', 'D:\\tmp\\y.txt'])
+  assert.ok(prompts[0].includes('JSON 格式转换器'))
+  assert.ok(!prompts[0].includes('必须遵守'), 'the old imperative block is what deepseek refused as injection')
+  assert.ok(prompts[0].includes('file_write'))
+})
+
+test('capability question is grounded by a real directory probe instead of a sandbox denial', async () => {
+  const prompts = []
+  let calls = 0
+  let probedPath = ''
+  const actions = {
+    file_list: {
+      description: '列出本机目录',
+      parameters: { type: 'object', properties: { path: { type: 'string' }, max: { type: 'integer' } } },
+      execute: async (args) => { probedPath = args.path; return { ok: true, entries: [{ name: 'real.txt', type: 'file' }] } },
+    },
+  }
+  const turn = async (prompt) => {
+    prompts.push(prompt)
+    calls += 1
+    if (calls === 1) return { content: '我没有读取你本机磁盘文件的能力，只能处理腾讯文档里的内容。', threadId: 't' }
+    return { content: '可以，刚列出了 real.txt', threadId: 't' }
+  }
+  const result = await runAgent({ turn, actions, messages: [{ role: 'user', content: '你可以读取本机文件嘛？' }], cwd: 'C:\\work' })
+  assert.equal(calls, 2)
+  assert.equal(result.content, '可以，刚列出了 real.txt')
+  assert.equal(probedPath, 'C:\\work')
+  assert.ok(prompts[1].includes('real.txt'), 'the real listing is fed back as ground truth')
+  assert.ok(prompts[1].includes('不要再声称无法访问本机'))
+})

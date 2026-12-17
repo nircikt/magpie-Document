@@ -18,7 +18,7 @@ const IMAGE_INPUT = Object.freeze({ text: true, image: true, audio: false, video
 export const MODELS = Object.freeze({
   'hy4-flash-free': {
     id: 'hy4-flash-free',
-    name: 'Hunyuan 4 Flash',
+    name: 'Hy4 flash Free',
     limit: { context: 1000000, output: 40000 },
     toolcall: false,
     api: { id: 'auto', url: API_BASE, npm: '@ai-sdk/openai-compatible' },
@@ -35,7 +35,7 @@ export const MODELS = Object.freeze({
   'deepseek-v4-pro': {
     id: 'deepseek-v4-pro',
     name: 'DeepSeek V4 Pro',
-    limit: { context: 300000, output: 40000 },
+    limit: { context: 1000000, output: 40000 },
     toolcall: false,
     api: { id: 'deepseek-v4-pro', url: API_BASE, npm: '@ai-sdk/openai-compatible' },
     capabilities: { reasoning: false, input: IMAGE_INPUT, output: TEXT, toolcall: false, attachment: false },

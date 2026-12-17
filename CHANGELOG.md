@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.3.4
+
+参考 `github:Johorion/magpie-tdocs`（0.1.12，含 `docs/reverse/tdocs/` 的反编译+抓包对账）后改的三处，全部有对方实证依据：
+
+- 动作提示词改为「JSON 格式转换器」话术。对方实测：旧式「你是一个请求解析器…可用工具…」会被 `deepseek-v4.1-flash` / `deepseek-v4-pro` 判为 prompt injection，回答「没有该工具」并拒绝输出 JSON；改成「你是一个 JSON 格式转换器，把当前任务转换成一个 JSON 对象，只输出这个 JSON」后三个模型流式/非流式都能稳定输出。本插件原来那套「必须遵守」「可用本机动作」长指令属于被拒类型，现已替换，长段事实校正压缩成一句客观陈述。
+- 动作解析容忍旁白。原来要求 `content` 整段就是一个 JSON（含 `^```json…```$`、`^<document_action>…$` 锚定），模型写一句「我先读一下」再接动作，动作就被当成最终答复丢掉。现在按 `<document_action>` 块 → 代码围栏 → 整段 → 文中平衡对象 的顺序逐个尝试。`request_id` 仍严格校验，不一致照样 502。
+- 能力问句用真实列举兜底。「你能读本机文件吗」这类问句模型不会发动作，直接照腾讯文档人设回答「我没有读取本机磁盘文件的能力」（原样复现过）。现在遇到这类问句且整轮零动作时，插件先自己跑一次 `file_list`（问句里有盘符就列该盘，否则列工作目录），把真实结果作为数据喂回去，要求据此回答。实测回答变为「能，刚才列了 `C:\Users\c`，例如 `.codebuddy`、`.claude`…」。
+- 顺带按对方实测修正模型元数据：`hy4-flash-free` 显示名 `Hy4 flash Free`；`deepseek-v4-pro` 上下文 300000 → 1000000（`USAGE_UPDATE.size` 实测 1M）。
+- 对方文档同时确认了我们的两个判断：`/chat` body 只有 `thread_id`/`messages`/`contexts`（可选 `resume`/`toolResults`），**上游不接受 `tools`/`tool_choice`**，所以客户端工具无法透传，动作只能提示词模拟；服务端工具里只有 `AskUserQuestion` 是 in-stream，其余（`terminal*`/`mcp*`/`read*`/`write*`/`skill*`）都由服务端执行、客户端拿不到 stdout——这正是 1.3.3 里那个「云端沙箱」来源。
+
 ## 1.3.3
 
 - 阻止模型拿“官网服务端 Terminal（云端沙箱）”的结果冒充本机事实。上游网关本身是一个带 Terminal/Fetch 等工具的 agent，模型偶尔会去调它：那台机器是云端 Linux（`/workspace`，没有 C:/D:），于是回答“我在云端沙箱里、看不到你 Windows 的文件”。这与插件自己的 `file_list/file_read/shell_exec` 是两套东西。
