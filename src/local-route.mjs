@@ -15,7 +15,7 @@ const POLITE = '(?:请|麻烦|帮我|帮忙|给我|能不能帮我|可以帮我)
 const QUOTES = /^[\s"'`“”‘’《》]+|[\s"'`“”‘’《》]+$/g
 
 // 只放行只读、输出确定的命令；其余（含管道、重定向、&&、;、$()）一律交还模型。
-const SHELL_FIRST_WORD = new Set(['dir', 'ls', 'get-childitem', 'gci', 'type', 'cat', 'echo', 'whoami', 'hostname', 'ver', 'pwd', 'get-date', 'ipconfig'])
+const SHELL_FIRST_WORD = new Set(['dir', 'ls', 'get-childitem', 'gci', 'type', 'cat', 'get-content', 'gc', 'test-path', 'echo', 'whoami', 'hostname', 'ver', 'pwd', 'get-date', 'ipconfig'])
 const SHELL_DANGEROUS = /[|;&><`]|\$\(|\$\{/
 
 function cleanTarget(raw) {

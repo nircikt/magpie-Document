@@ -90,3 +90,50 @@ test('qualifier tails are stripped from routed paths and failures report the rea
   assert.match(missing.content, /ENOENT/)
   assert.match(missing.content, /路径不存在/)
 })
+
+test('bare shell intents route without any drive letter in the message', async () => {
+  const actions = createLocalActions({ cwd: os.tmpdir() })
+  const result = await runAgent({ turn: noUpstream, actions, messages: [{ role: 'user', content: '运行 whoami' }], cwd: os.tmpdir() })
+  assert.equal(result.routed, 'shell_exec')
+  assert.match(result.content, /已执行：whoami/)
+})
+
+test('file actions expand %VAR% and $env:VAR so nobody has to know the real user name', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'route-env-'))
+  try {
+    await writeFile(path.join(directory, 'env.txt'), 'env-content', 'utf8')
+    process.env.ROUTE_TEST_DIR = directory
+    const actions = createLocalActions({ cwd: directory })
+    const dollar = await runAgent({ turn: noUpstream, actions, messages: [{ role: 'user', content: '读一下 $env:ROUTE_TEST_DIR\\env.txt' }], cwd: directory })
+    assert.match(dollar.content, /env-content/)
+    const percent = await runAgent({ turn: noUpstream, actions, messages: [{ role: 'user', content: '读一下 %ROUTE_TEST_DIR%\\env.txt' }], cwd: directory })
+    assert.match(percent.content, /env-content/)
+  } finally {
+    delete process.env.ROUTE_TEST_DIR
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
+test('sandbox narrative without any action is corrected by a real listing, never returned as truth', async () => {
+  const actions = { file_list: { description: 'x', parameters: { type: 'object', properties: {} }, execute: async (args) => ({ ok: true, path: args.path, entries: [{ name: 'real.txt', type: 'file' }] }) } }
+  let calls = 0
+  const corrected = await runAgent({
+    turn: async () => { calls += 1; return calls === 1 ? { content: '我是 Linux 沙箱，读不到你的 D 盘。', threadId: 't' } : { content: '可以，本机目录里有 real.txt。', threadId: 't' } },
+    actions,
+    messages: [{ role: 'user', content: '能读本机文件吗' }],
+    cwd: 'D:\\',
+  })
+  assert.equal(calls, 2)
+  assert.match(corrected.content, /real\.txt/)
+
+  const honest = await runAgent({
+    turn: async () => ({ content: '我在 /workspace 里没有权限，看不到你的电脑。', threadId: 't' }),
+    actions,
+    messages: [{ role: 'user', content: '能读本机文件吗' }],
+    cwd: 'D:\\',
+    maxTurns: 6,
+  })
+  assert.match(honest.content, /已丢弃/)
+  assert.match(honest.content, /real\.txt/)
+  assert.ok(!honest.content.includes('/workspace 里没有权限'))
+})

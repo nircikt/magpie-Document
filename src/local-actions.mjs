@@ -265,7 +265,12 @@ async function httpText(fetcher, url, signal, limit, timeout) {
 export function createLocalActions({ fetcher = globalThis.fetch, cwd = process.cwd() } = {}) {
   if (typeof fetcher !== 'function') throw new TypeError('fetcher must be a function')
   const directory = path.resolve(text(cwd, 'cwd'))
-  const resolvePath = (value) => path.resolve(directory, text(value, 'path'))
+  // 允许 %VAR% / $env:VAR：用户和模型写 `$env:USERPROFILE\.gitconfig` 时不必知道真实用户名。
+  const expandEnv = (value) => String(value)
+    .replace(/%([A-Za-z_][A-Za-z0-9_]*)%/g, (whole, name) => (Object.hasOwn(process.env, name) ? process.env[name] : whole))
+    .replace(/\$env:([A-Za-z_][A-Za-z0-9_]*)/gi, (whole, name) => (Object.hasOwn(process.env, name) ? process.env[name] : whole))
+  // 只在字符串上展开；非字符串原样交给 text() 触发严格类型校验（不做隐式强转）
+  const resolvePath = (value) => path.resolve(directory, text(typeof value === 'string' ? expandEnv(value) : value, 'path'))
   const action = (description, properties, required, operation) => ({
     description,
     parameters: { type: 'object', properties, required, additionalProperties: false },
