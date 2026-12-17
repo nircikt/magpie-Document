@@ -301,8 +301,13 @@ export async function runAgent({ turn, messages, previous, actions, cwd, signal,
       if (!result.content.trim() && !result.reasoning.trim()) throw requestError('官网没有返回可用答复', 502)
       if ((localTask || probed) && operations.length === 0 && SANDBOX_NARRATIVE.test(String(result.content))) {
         // 拿到真实结果仍然编造：不再把它的说法当结论，给一个只含可核实事实的答复。
-        const real = probeOutcome ? `本机执行器实际执行结果（${process.platform}）：${JSON.stringify(probeOutcome).slice(0, 900)}` : '本轮没有任何本机执行结果。'
-        const content = `本轮模型没有真正执行本机动作，它关于“云端沙箱 / 看不到本机”的说法没有依据，已丢弃。\n${real}\n请直接给出要读、要列或要运行的路径/命令，我再按本机执行结果回答。`
+        const entries = probeOutcome?.result?.entries
+        const real = Array.isArray(entries)
+          ? `本机执行器实际列出 ${probeOutcome.result.path ?? probeOutcome.path}（${entries.length} 项）：${entries.slice(0, 30).map((entry) => entry.name).join('、')}${entries.length > 30 ? ' …' : ''}`
+          : probeOutcome
+            ? `本机执行器实际执行结果（${process.platform}）：${JSON.stringify(probeOutcome.result ?? probeOutcome).slice(0, 400)}`
+            : '本轮没有任何本机执行结果。'
+        const content = `本轮模型没有真正执行本机动作，它关于“云端沙箱 / 看不到本机”的说法没有依据，已丢弃。\n${real}\n请看上面这些真实条目；需要读文件、列目录或跑命令，直接说路径或命令，我按本机执行结果回答。`
         const usage = clientUsage(messages, content)
         traceUpstreamCost(upstreamUsage, usage)
         return { content, reasoning: '', usage, upstreamUsage, threadId, operations, messages: [...rendered, JSON.stringify({ role: 'assistant', content })] }
