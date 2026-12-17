@@ -37,10 +37,12 @@ function stripQualifier(value) {
 }
 
 function isDirectoryish(target) {
-  return /[\\/]$/.test(target) || /^(?:[A-Za-z]:)?[\\/]?$/.test(target) || /(?:目录|文件夹|盘)$/.test(target)
+  return /[\\/]$/.test(target) || /^(?:[A-Za-z]:)?[\\/]?$/.test(target) || /(?:目录|文件夹|盘)$/.test(target) || /^(?:\$env:[A-Za-z_][A-Za-z0-9_]*|%[A-Za-z_][A-Za-z0-9_]*%)$/.test(target)
 }
 
 function looksLikePath(target) {
+  // 环境变量开头的路径也算（`$env:USERPROFILE\.gitconfig`、`%APPDATA%\x`），不必知道真实用户名
+  if (/^(?:\$env:[A-Za-z_][A-Za-z0-9_]*|%[A-Za-z_][A-Za-z0-9_]*%)[\\/]/.test(target)) return true
   return /(?<![A-Za-z])[A-Za-z]:[\\/]|^\\\\|^[\\/]|^\.{1,2}[\\/]|^~[\\/]/.test(target) || /^\S+\.\w{1,6}$/.test(target)
 }
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.9
+
+- **动作路径接受环境变量开头**：`读一下 $env:USERPROFILE\.gitconfig`、`列出 %APPDATA% 下的文件` 现在直接命中确定性路由（此前 23s 走上游）。`looksLikePath` / `isDirectoryish` 都认 `$env:NAME`、`%NAME%`。
+- **更正 1.2.x 的一个错判**：当时记「经 magpie 宿主运行时，插件进程看到的是被宿主隔离/重定向的目录视图，读不到 `C:\Users\<user>` 下的点文件」——**这是错的**。真机复核：经宿主执行 `读一下 $env:USERPROFILE\.gitconfig` 返回真实 439 字节内容，`运行 dir $env:USERPROFILE` 真实列出 92 项，`file_list` 同样正常。当初的 ENOENT 来自路径字符串本身（命令行里手写的用户名与实际路径不一致），不是宿主沙箱。1.3.8 的 `%VAR%`/`$env:VAR` 展开已经让这类路径不再依赖手写用户名。
+
+67 测试通过。
+
 ## 1.3.8
 
 按 musicbuddy 的结论继续收紧：能确定性做的事不交给模型，模型编造就用可核实事实顶回去。
