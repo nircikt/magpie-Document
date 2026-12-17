@@ -20,7 +20,6 @@ export function createPlugin(input = {}, options = {}) {
       name: PROVIDER_NAME,
       models,
     },
-    _internal: Object.freeze({ plugin: 'magpie-Document', version: '1.2.1' }),
+    _internal: Object.freeze({ plugin: 'magpie-Document', version: '1.3.0' }),
   }
 }
-

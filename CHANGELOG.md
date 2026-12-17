@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.0
+
+- Support image input: OpenAI `image_url` and Anthropic `image` content parts are bridged to the upstream instead of rejected with HTTP 415.
+- data URLs are uploaded via `POST /v1/image/upload?usage=5` (multipart `file`) to get a CDN URL; public http(s) URLs are inlined directly. The URL is inlined as `<docs-ai-image filename mime-type>URL</docs-ai-image>` and recognized by the upstream server-side tool (Fetch/ViewImage). Uploads are cached by byte hash so multi-turn resends keep the rendered text stable for incremental threads.
+- Declare `capabilities.input.image: true` (output stays text-only); non-image attachments still return 415.
+- Fix `isLocalTask` matching the `s:/` inside `https://` URLs, so image/CDN links no longer flip ordinary Q&A into local-execution mode.
+- Add `scripts/check.mjs` self-check and `scripts/verify-release.mjs` seven-gate; include tests and check in the package files whitelist.
+
 ## 1.2.1
 
 - Fix first-turn failures caused by oversized host history: compact old context while preserving the current task.

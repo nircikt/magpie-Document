@@ -13,6 +13,7 @@ export const LIMITS = Object.freeze({
 })
 
 const TEXT = Object.freeze({ text: true, image: false, audio: false, video: false, pdf: false })
+const IMAGE_INPUT = Object.freeze({ text: true, image: true, audio: false, video: false, pdf: false })
 
 export const MODELS = Object.freeze({
   'hy4-flash-free': {
@@ -21,7 +22,7 @@ export const MODELS = Object.freeze({
     limit: { context: 1000000, output: 40000 },
     toolcall: false,
     api: { id: 'auto', url: API_BASE, npm: '@ai-sdk/openai-compatible' },
-    capabilities: { reasoning: true, input: TEXT, output: TEXT, toolcall: false, attachment: false },
+    capabilities: { reasoning: true, input: IMAGE_INPUT, output: TEXT, toolcall: false, attachment: false },
   },
   'deepseek-v4.1-flash': {
     id: 'deepseek-v4.1-flash',
@@ -29,7 +30,7 @@ export const MODELS = Object.freeze({
     limit: { context: 1000000, output: 40000 },
     toolcall: false,
     api: { id: 'deepseek-v4.1-flash', url: API_BASE, npm: '@ai-sdk/openai-compatible' },
-    capabilities: { reasoning: true, input: TEXT, output: TEXT, toolcall: false, attachment: false },
+    capabilities: { reasoning: true, input: IMAGE_INPUT, output: TEXT, toolcall: false, attachment: false },
   },
   'deepseek-v4-pro': {
     id: 'deepseek-v4-pro',
@@ -37,7 +38,6 @@ export const MODELS = Object.freeze({
     limit: { context: 300000, output: 40000 },
     toolcall: false,
     api: { id: 'deepseek-v4-pro', url: API_BASE, npm: '@ai-sdk/openai-compatible' },
-    capabilities: { reasoning: false, input: TEXT, output: TEXT, toolcall: false, attachment: false },
+    capabilities: { reasoning: false, input: IMAGE_INPUT, output: TEXT, toolcall: false, attachment: false },
   },
 })
-

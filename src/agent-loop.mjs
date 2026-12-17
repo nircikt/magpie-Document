@@ -28,7 +28,7 @@ export function renderMessages(messages) {
 
 export function isLocalTask(messages) {
   const latest = [...messages].reverse().find((message) => message.role === 'user')
-  return /(?:[A-Za-z]:[\\/]|\\\\|~[\\/])|(?:读取|读一下|打开|列出|列目录|修改|编辑|写入|保存|另存|创建文件|删除文件|复制文件|移动文件|运行命令|执行命令|推送|提交代码|本机文件|本地文件|文件夹|目录|磁盘|\.docx?\b|\.xlsx?\b|\.pptx?\b|\.pdf\b|\.txt\b|\.mjs\b|\.json\b)/i.test(messageText(latest?.content))
+  return /(?:(?<![A-Za-z])[A-Za-z]:[\\/]|\\\\|~[\\/])|(?:读取|读一下|打开|列出|列目录|修改|编辑|写入|保存|另存|创建文件|删除文件|复制文件|移动文件|运行命令|执行命令|推送|提交代码|本机文件|本地文件|文件夹|目录|磁盘|\.docx?\b|\.xlsx?\b|\.pptx?\b|\.pdf\b|\.txt\b|\.mjs\b|\.json\b)/i.test(messageText(latest?.content))
 }
 
 function compactText(value, budget) {

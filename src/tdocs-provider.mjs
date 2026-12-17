@@ -4,7 +4,8 @@ import { API_BASE, MODELS, PROVIDER, PROVIDER_NAME, USER_AGENT } from './constan
 import { collectAgentResponse } from './agent-events.mjs'
 import { runAgent } from './agent-loop.mjs'
 import { createLocalActions } from './local-actions.mjs'
-import { withTimeout } from './util.mjs'
+import { createImageBridge } from './image-bridge.mjs'
+import { withTimeout, xsrfOf } from './util.mjs'
 
 const ICON = createRequire(import.meta.url)('../package.json').magpie.icon
 
@@ -17,10 +18,6 @@ function credentialOf(auth) {
     if (parsed && typeof parsed === 'object' && parsed.cookie) return parsed
   } catch {}
   return { cookie: String(raw) }
-}
-
-function xsrfOf(credential) {
-  return /(?:^|;\s*)TOK=([^;]+)/.exec(String(credential?.cookie ?? ''))?.[1] || ''
 }
 
 function headersOf(credential) {
@@ -100,6 +97,7 @@ export function createTdocsProvider({ fetcher, options = {} } = {}) {
   const base = String(options.api || API_BASE).replace(/\/+$/, '')
   const cwd = options.cwd || process.cwd()
   const actions = createLocalActions({ fetcher, cwd })
+  const imageBridge = createImageBridge({ fetcher })
   const sessions = new Map()
   const maxTurns = Number.isInteger(options.maxTurns) && options.maxTurns > 0 && options.maxTurns <= 24 ? options.maxTurns : 8
   return {
@@ -169,9 +167,10 @@ export function createTdocsProvider({ fetcher, options = {} } = {}) {
             const requestedModel = String(body.model || 'hy4-flash-free').split('/').pop()
             const model = requestedModel === 'auto' ? 'hy4-flash-free' : requestedModel
             if (!Object.hasOwn(MODELS, model)) throw Object.assign(new Error('未知模型，未发送上游请求'), { status: 404 })
+            const messages = await imageBridge.inline(body.messages, { credential, signal })
             const session = String(request.headers.get('x-document-session-id') || request.headers.get('x-session-id') || request.headers.get('x-conversation-id') || '').trim()
             const identity = createHash('sha256').update(String(credential.cookie)).digest('hex')
-            const conversationFingerprint = createHash('sha256').update(JSON.stringify(body.messages.slice(0, -1))).digest('hex')
+            const conversationFingerprint = createHash('sha256').update(JSON.stringify(messages.slice(0, -1))).digest('hex')
             const sessionKey = `${identity}:${model}:${session || conversationFingerprint}`
             const previous = sessionKey ? sessions.get(sessionKey) : null
             const turn = async (prompt, threadId) => {
@@ -181,7 +180,7 @@ export function createTdocsProvider({ fetcher, options = {} } = {}) {
               if (result.events?.some((event) => event.type === 'TOOL_CALL_START') && !result.content.trim()) throw Object.assign(new Error('官网服务端工具不能访问本机；请使用内部本机动作'), { status: 502 })
               return result
             }
-            const result = await runAgent({ turn, messages: body.messages, previous, actions, cwd, signal, maxTurns })
+            const result = await runAgent({ turn, messages, previous, actions, cwd, signal, maxTurns })
             if (sessionKey) {
               sessions.delete(sessionKey)
               sessions.set(sessionKey, { threadId: result.threadId, messages: result.messages })

@@ -7,6 +7,10 @@ export function ok(value) {
   }
 }
 
+export function xsrfOf(credential) {
+  return /(?:^|;\s*)TOK=([^;]+)/.exec(String(credential?.cookie ?? ''))?.[1] || ''
+}
+
 export function fail(message, code = 'ERROR', extra = {}) {
   return ok({ ok: false, error: { code, message }, ...extra })
 }
@@ -94,4 +98,3 @@ export function parseJson(value, fallback = {}) {
     return parsed ?? fallback
   }
 }
-

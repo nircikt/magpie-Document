@@ -14,6 +14,7 @@ magpie plugin login magpie-document
 ## 能力
 
 - 文本聊天、三个已发现模型、积分额度。
+- 图片输入：`image_url`（OpenAI）与 `image`（Anthropic）内容块经图片桥接处理——data URL 先 `POST /v1/image/upload?usage=5` 拿 CDN URL，公网 http(s) URL 直接内联，统一转成 `<docs-ai-image>` 标记由官网服务端工具下载识别；按字节哈希缓存上传结果。非图片附件仍返回 415。
 - 内部执行目录列表、UTF-8 文件读写和精确修改、PowerShell（其他系统用 sh）、HTTP 网页读取。
 - 不将文件访问限制在项目目录；GitHub 操作通过本机 `git` / `gh` 完成，使用其现有登录。
 - 保留多轮角色和历史。传入 `x-document-session-id` 可复用官网线程，按账号与模型隔离；无标识时根据完整消息历史重建，不共享默认线程。
@@ -31,8 +32,9 @@ magpie plugin login magpie-document
 - HTTP 读取不是交互浏览器，不执行网页脚本、不带腾讯文档 Cookie。
 - 不声明官网支持任意客户端工具协议；本机操作由插件内部执行。
 - 内部执行消耗多轮官网请求，动作选择仍受模型行为影响。口头回答“已修改”不能替代文件回读。
-- 本次验证包含离线回归、真实多轮记忆、真实文本文件写入和回读；不宣称所有 Office 格式或所有模型已验证。
+- 本次验证包含离线回归、真实多轮记忆、真实文本文件写入和回读；图片桥接经活体实测（上传真实截图后官网 Fetch/ViewImage 工具链正确描述界面内容，公网 PNG 识别正确）；不宣称所有 Office 格式或所有模型已验证。
 
 ```sh
 npm test
+node scripts/check.mjs
 ```
