@@ -1,4 +1,10 @@
 # Changelog
+## 1.4.3
+
+- **根因三（真机抓包确认）：`usedServerTool` 拦截没有限定本机任务**。官网服务端工具（网页搜索、云端文档接口）对联网调研是正路；旧代码只要 `usedServerTool === true` 就注入“你刚才调用的是云端沙箱，请改用 document_action 重新执行”的纠正，导致正常调研答案被丢弃、模型被诱导开始讲 `document_action`/`request_id`/`file_list`，最后走到兜底输出目录清单。三轮真机实测耗时 98.7s / 78.5s / 63.5s 均为此路径（或前一层的误伤）。
+- **修法**：`usedServerTool` 拦截改为 `result.usedServerTool === true && localTask`。本机任务仍拦截（云端沙箱结果不能冒充本机事实）；非本机任务（联网调研、查资料、做文档）的官网服务端工具结果原样采用。
+- 真机抓包 12 轮原文存证：首轮 4296 字调研答案（含 Linux/容器/沙箱话题词）在新版判定 `fabricated=false`、`inspectAction=null`，被拦截的唯一原因就是 `usedServerTool`；后续 11 轮均为被纠正提示带偏的连锁反应。
+- 新增回归：非本机任务 + `usedServerTool:true` 的正常答案原样返回、上游只调 1 次。**80 测试 + 178 项自检全绿**；语料 routing 32 + narratives 14。
 ## 1.4.2
 
 - **根因二：编造门禁把话题词当成自述**。`SANDBOX_NARRATIVE` 原先裸匹配 `Linux|Ubuntu|容器|沙箱|/workspace`，联网调研「免费云电脑渠道」的正常答复（正文含“Linux 用 SSH 密钥登录”“容器/沙箱技术”）被判成“模型自称在沙箱里” → 注入 `file_list` 探测续写 → 模型被带偏，开始对用户讲 `document_action`/`request_id`/`applied.json`，最终要么触发泄漏兜底、要么显示 `D:\DSH NEXT\0\01-magpie` 目录清单；两次真机实测 98.7s / 135.2s，用户看不到调研结果。

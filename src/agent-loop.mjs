@@ -293,8 +293,9 @@ export async function runAgent({ turn, messages, previous, actions, cwd, signal,
     const inspection = inspectAction(result.content, requestId, actions)
     const action = inspection?.action ?? null
     if (!action) {
-      if (result.usedServerTool === true) {
+      if (result.usedServerTool === true && localTask) {
         // 官网服务端工具跑在云端沙箱（/workspace），结论对本机无效，不能当作本机事实回给用户。
+        // 只有本机任务才拦：非本机任务（联网调研、查资料、做文档）里官网服务端工具（网页搜索/文档接口）本来就是正路，结果要原样采用。
         if (corrections >= 2) throw requestError('模型仍在使用官网服务端工具；那台机器是云端沙箱，无法访问本机路径，本轮结果已丢弃', 502)
         corrections += 1
         const correction = '纠正：你刚才调用的是官网服务端工具，它运行在云端沙箱，看不到用户本机（没有 C:、D: 盘，/workspace 只是它自己的工作目录）。不要使用它，也不要把它的结果当作本机事实。请改用本机动作 document_action 重新执行；确实无法完成时如实说明原因。'

@@ -240,3 +240,14 @@ test('a good answer that merely mentions Linux/容器/沙箱 is not treated as a
   assert.equal(calls.length, 1)
   assert.equal(result.content, good)
 })
+
+test('web-research answers produced by upstream server tools (web search) are returned as-is', async () => {
+  const actions = createLocalActions({ cwd: os.tmpdir() })
+  const q = '全网找免费可以获取云电脑的渠道 找出来列出来给我 注册的方式 怎么登录 网站 云电脑配置 是不是永久免费'
+  const good = '真正永久免费的云电脑很少。Oracle Cloud Always Free 提供 Linux 实例，Linux 用 SSH 登录；其他多是容器方案的限时试用。'
+  let calls = 0
+  const turn = async () => { calls += 1; return { content: good, threadId: 't', usedServerTool: true } }
+  const result = await runAgent({ turn, actions, messages: [{ role: 'user', content: q }], cwd: os.tmpdir() })
+  assert.equal(calls, 1)
+  assert.equal(result.content, good)
+})
