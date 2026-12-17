@@ -4,6 +4,27 @@ function requestError(message, status = 400) {
   return Object.assign(new Error(message), { status })
 }
 
+const CJK_PATTERN = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uac00-\ud7af]/g
+
+// 客户端可见的 usage 必须描述“客户端发来的这段对话”，不能把官网内部线程的上下文算进去。
+export function estimateTokens(value) {
+  const text = String(value ?? '')
+  if (!text) return 0
+  const cjk = text.match(CJK_PATTERN)?.length ?? 0
+  return Math.max(1, Math.ceil(cjk + (text.length - cjk) / 4))
+}
+
+function clientUsage(messages, answer) {
+  const prompt = messages.reduce((total, message) => total + estimateTokens(messageText(message.content)) + 4, 0)
+  const completion = estimateTokens(answer)
+  return { prompt_tokens: prompt, completion_tokens: completion, total_tokens: prompt + completion }
+}
+
+function traceUpstreamCost(upstream, reported) {
+  if (process.env.MAGPIE_DOCUMENT_USAGE_LOG !== '1' || !upstream) return
+  process.stderr.write(`[magpie-Document] 上游累计 prompt=${upstream.prompt_tokens ?? 0} completion=${upstream.completion_tokens ?? 0}; 客户端报告 prompt=${reported.prompt_tokens} completion=${reported.completion_tokens}\n`)
+}
+
 export function messageText(content) {
   if (typeof content === 'string') return content
   if (content === null || content === undefined) return ''
@@ -81,7 +102,8 @@ function parseAction(content, requestId, actions) {
   return action
 }
 
-function sumUsage(total, next) {
+// 官网内部循环的累计消耗只用于诊断；回报给客户端会污染它的上下文记账。
+function sumUpstreamUsage(total, next) {
   if (!next) return total
   const updated = { ...(total || {}) }
   for (const field of ['prompt_tokens', 'completion_tokens', 'total_tokens']) {
@@ -108,7 +130,7 @@ export async function runAgent({ turn, messages, previous, actions, cwd, signal,
   const historyBudget = localTask ? 90000 : 60000
   const visibleMessages = prefixMatches ? messages.slice(previous.messages.length) : singleTurn ? [newestUser] : messages
   let text = [...prefix.filter(Boolean), `会话消息：\n${conversationText(visibleMessages, historyBudget)}`].join('\n\n')
-  let usage = null
+  let upstreamUsage = null
   const operations = []
   const seen = new Map()
   let duplicateCount = 0
@@ -116,12 +138,14 @@ export async function runAgent({ turn, messages, previous, actions, cwd, signal,
     signal?.throwIfAborted()
     const result = await turn(text, threadId)
     if (!threadId && typeof result.threadId === 'string' && result.threadId) threadId = result.threadId
-    usage = sumUsage(usage, result.usage)
+    upstreamUsage = sumUpstreamUsage(upstreamUsage, result.usage)
     const action = parseAction(result.content, requestId, actions)
     if (!action) {
       if (/"document_action"\s*:|<document_action>/.test(result.content)) throw requestError('内部动作输出格式不完整，未执行', 502)
       if (!result.content.trim() && !result.reasoning.trim()) throw requestError('官网没有返回可用答复', 502)
-      return { ...result, usage, threadId, operations, messages: [...rendered, JSON.stringify({ role: 'assistant', content: result.content })] }
+      const usage = clientUsage(messages, result.content)
+      traceUpstreamCost(upstreamUsage, usage)
+      return { ...result, usage, upstreamUsage, threadId, operations, messages: [...rendered, JSON.stringify({ role: 'assistant', content: result.content })] }
     }
     signal?.throwIfAborted()
     const fingerprint = JSON.stringify({ name: action.name, arguments: action.arguments })
@@ -129,7 +153,9 @@ export async function runAgent({ turn, messages, previous, actions, cwd, signal,
     if (repeated) duplicateCount += 1
     if (duplicateCount > 1) {
       const content = `已停止模型的重复动作，没有再次执行。以下是本次已确认的实际操作记录；尚不能确认整个任务完成：\n${JSON.stringify(operations)}`
-      return { content, reasoning: '', usage, threadId, operations, messages: [...rendered, JSON.stringify({ role: 'assistant', content })] }
+      const usage = clientUsage(messages, content)
+      traceUpstreamCost(upstreamUsage, usage)
+      return { content, reasoning: '', usage, upstreamUsage, threadId, operations, messages: [...rendered, JSON.stringify({ role: 'assistant', content })] }
     }
     const outcome = repeated ? seen.get(fingerprint) : await actions[action.name].execute(action.arguments, { signal })
     if (!repeated) {

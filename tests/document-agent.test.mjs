@@ -135,7 +135,9 @@ test('internal file action runs once, reads back the real result, and hides mech
   assert.equal(requests[1].thread_id, 'thread-real')
   assert.equal(requests[2].thread_id, 'thread-real')
     assert.equal(plugin.tool, undefined)
-    assert.equal(result.data.usage.total_tokens, 300)
+    const reported = result.data.usage
+    assert.ok(reported.prompt_tokens < 200, `reported prompt tokens stay client-sized, got ${reported.prompt_tokens}`)
+    assert.equal(reported.total_tokens, reported.prompt_tokens + reported.completion_tokens)
     const next = await send([{ role: 'user', content: `读取本机文件 ${target}` }])
     assert.equal(next.response.status, 200)
     assert.equal(requests[3].thread_id, 'thread-real')
@@ -179,9 +181,10 @@ test('SSE error classification and post-text errors are not fake success; usage 
   }
   const successful = await harness(async () => textResponse('OK'))
   const parsed = await successful.send([{ role: 'user', content: 'test' }])
-  assert.equal(parsed.data.usage.prompt_tokens, 74)
-  assert.equal(parsed.data.usage.completion_tokens, 26)
-  assert.equal(parsed.data.usage.total_tokens, 100)
+  assert.ok(parsed.data.usage.prompt_tokens >= 1 && parsed.data.usage.prompt_tokens < 32, 'upstream input_tokens are not the client prompt')
+  assert.notEqual(parsed.data.usage.prompt_tokens, 74)
+  assert.ok(parsed.data.usage.completion_tokens >= 1)
+  assert.equal(parsed.data.usage.total_tokens, parsed.data.usage.prompt_tokens + parsed.data.usage.completion_tokens)
   const streamed = await successful.send([{ role: 'user', content: 'test' }], { stream: true })
   assert.ok(streamed.raw.startsWith('data: '), 'stream is an event stream')
 })
@@ -224,4 +227,23 @@ test('invalid/oversized agent message and duplicate mutation stop without a seco
   const stopped = await freshRun({ turn: async (text) => { action = /"request_id":"([^"]+)"/.exec(text)[1]; return { content: JSON.stringify({ document_action: { request_id: action, name: 'file_write', arguments: { path: 'x', content: 'y' } } }) } }, actions, messages: [{ role: 'user', content: '写入本机文件 D:\\x.txt' }], cwd: '/', maxTurns: 4 })
   assert.ok(stopped.content.includes('尚不能确认整个任务完成'))
   assert.equal(mutations, 1)
+})
+
+test('reported usage describes the client turn, not the summed internal upstream loop', async () => {
+  const actions = { file_list: { description: 'none', parameters: { type: 'object' }, execute: async () => ({ ok: true, entries: [] }) } }
+  let calls = 0
+  const turn = async (prompt) => {
+    calls += 1
+    const requestId = /"request_id":"([^"]+)"/.exec(prompt)[1]
+    const usage = { prompt_tokens: 300000, completion_tokens: 500, total_tokens: 300500, prompt_tokens_details: { cached_tokens: 290000 } }
+    const content = calls < 4 ? JSON.stringify({ document_action: { request_id: requestId, name: 'file_list', arguments: { path: `/tmp/step-${calls}` } } }) : '已完成'
+    return { content, usage, threadId: 'thread-shared' }
+  }
+  const result = await runAgent({ turn, actions, messages: [{ role: 'user', content: '列出本机目录 D:\\test' }], cwd: '/', maxTurns: 6 })
+  assert.equal(calls, 4)
+  assert.ok(result.usage.prompt_tokens < 64, `client prompt must stay small, got ${result.usage.prompt_tokens}`)
+  assert.equal(result.usage.total_tokens, result.usage.prompt_tokens + result.usage.completion_tokens)
+  assert.equal(result.usage.prompt_tokens_details, undefined, 'cache fields are upstream-local and must not leak')
+  assert.equal(result.upstreamUsage.prompt_tokens, 1200000)
+  assert.ok(result.upstreamUsage.prompt_tokens > result.usage.prompt_tokens * 1000)
 })

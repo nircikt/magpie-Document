@@ -19,6 +19,7 @@ magpie plugin login magpie-document
 - 不将文件访问限制在项目目录；GitHub 操作通过本机 `git` / `gh` 完成，使用其现有登录。
 - 保留多轮角色和历史。传入 `x-document-session-id` 可复用官网线程，按账号与模型隔离；无标识时根据完整消息历史重建，不共享默认线程。
 - 最多 8 个内部模型回合；本机命令支持取消和 60 秒超时，结果未知不自动重试。
+- 返回给客户端的 `usage` 只描述本轮对话本身（按字符估算 token），不包含官网内部线程的上下文与内部循环累计消耗；把上游数字直传会让宿主把它当成上下文占用并误判 `CONTEXT_WINDOW_EXCEEDED`。需要看上游真实消耗时设 `MAGPIE_DOCUMENT_USAGE_LOG=1`，累计值打到 stderr。
 
 ## 使用示例
 

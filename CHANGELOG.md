@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.2
+
+- 修复 `CONTEXT_WINDOW_EXCEEDED`：插件把官网内部循环每一轮的 `usage` 累加后，当作**单次请求**的 usage 返回给客户端。官网每次调用自带大量内部上下文（实测单次 5 万–20 万 token），一个 3–8 步的本机任务汇总后轻松超过宿主声明的 100 万窗口，pi-ai 的静默溢出判定（`input + cacheRead > contextWindow`）随即报 `pi-ai detected context overflow for model "group/document"`，DSH 还会先跑一次 compaction 再重试，形成 2–3 分钟的空转。
+- 现在 `usage` 只按客户端本轮消息与本轮答复估算 token；官网内部累计值改由 `upstreamUsage` 单独返回，仅用于诊断，`MAGPIE_DOCUMENT_USAGE_LOG=1` 时打到 stderr。
+- 活体证据：同一多步任务，修改前单请求汇报 `prompt_tokens 296024`（上游累计），修改后汇报 `43`，上游真实累计 `252144` 只出现在日志里。
+- 回归用例固定住该契约（4 轮内部调用 × 30 万上游 token，客户端看到的必须仍是几十 token）。
+
 ## 1.3.1
 
 - Stop the model from claiming it runs in a cloud sandbox: the local-execution manual now carries an explicit fact-correction block ("you run on the user's machine, file_list/file_read/shell_exec act on the real filesystem, no /workspace-only limit"), so capability questions are answered from a real action result instead of a guess.
