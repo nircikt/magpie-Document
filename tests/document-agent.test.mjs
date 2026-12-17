@@ -202,7 +202,7 @@ test('error JSON, no retry for chat POST, cancellation before model or mutation,
   await assert.rejects(runAgent({ turn, actions, messages: [{ role: 'user', content: 'x' }], cwd: '/', signal: aborted.signal, previous: null }), { name: 'AbortError' })
   assert.equal(ran, 0)
   const limitTurn = async (prompt) => ({ content: JSON.stringify({ document_action: { request_id: /"request_id":"([^"]+)"/.exec(prompt)[1], name: 'file_list', arguments: {} } }), threadId: 't' })
-  await assert.rejects(runAgent({ turn: limitTurn, actions, messages: [{ role: 'user', content: '列出本机目录 D:\\test' }], cwd: '/', maxTurns: 1 }), (error) => error.status === 502 && error.message.includes('上限'))
+  await assert.rejects(runAgent({ turn: limitTurn, actions, messages: [{ role: 'user', content: '列出本机目录 D:\\test 然后总结' }], cwd: '/', maxTurns: 1 }), (error) => error.status === 502 && error.message.includes('上限'))
 })
 
 test('stream response returns the final answer only and never bridges client tools', async () => {
@@ -239,7 +239,7 @@ test('reported usage describes the client turn, not the summed internal upstream
     const content = calls < 4 ? JSON.stringify({ document_action: { request_id: requestId, name: 'file_list', arguments: { path: `/tmp/step-${calls}` } } }) : '已完成'
     return { content, usage, threadId: 'thread-shared' }
   }
-  const result = await runAgent({ turn, actions, messages: [{ role: 'user', content: '列出本机目录 D:\\test' }], cwd: '/', maxTurns: 6 })
+  const result = await runAgent({ turn, actions, messages: [{ role: 'user', content: '列出本机目录 D:\\test 然后总结' }], cwd: '/', maxTurns: 6 })
   assert.equal(calls, 4)
   assert.ok(result.usage.prompt_tokens < 64, `client prompt must stay small, got ${result.usage.prompt_tokens}`)
   assert.equal(result.usage.total_tokens, result.usage.prompt_tokens + result.usage.completion_tokens)
@@ -255,7 +255,7 @@ test('cloud-sandbox server tools are refused: correction first, then a hard erro
   const corrupted = await runAgent({
     turn: async (prompt) => { prompts.push(prompt); calls += 1; return { content: '我在 /workspace 里看不到 C:\\Users，这台机器是 Linux 沙箱', usedServerTool: true, threadId: 't' } },
     actions,
-    messages: [{ role: 'user', content: '读 C:\\Users\\me\\a.txt' }],
+    messages: [{ role: 'user', content: '读 C:\\Users\\me\\a.txt 并总结成三点' }],
     cwd: '/tmp',
     maxTurns: 6,
   }).catch((error) => error)
@@ -273,7 +273,7 @@ test('cloud-sandbox server tools are refused: correction first, then a hard erro
       return { content: '已通过本机动作读完', threadId: 't' }
     },
     actions,
-    messages: [{ role: 'user', content: '读 C:\\Users\\me\\a.txt' }],
+    messages: [{ role: 'user', content: '读 C:\\Users\\me\\a.txt 并总结成三点' }],
     cwd: '/tmp',
     maxTurns: 4,
   })

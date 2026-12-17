@@ -1,0 +1,82 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtemp, writeFile, rm } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { runAgent } from '../src/agent-loop.mjs'
+import { createLocalActions } from '../src/local-actions.mjs'
+import { resolveLocalRoute } from '../src/local-route.mjs'
+
+const noUpstream = async () => { throw new Error('deterministic route must not call upstream') }
+const upstream = (content) => {
+  const calls = []
+  const turn = async (prompt) => { calls.push(prompt); return { content, threadId: 't' } }
+  return { turn, calls }
+}
+
+test('deterministic route reads a local file with zero upstream calls', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'route-read-'))
+  try {
+    const file = path.join(directory, 'a.txt')
+    await writeFile(file, 'hello 世界', 'utf8')
+    const actions = createLocalActions({ cwd: directory })
+    const result = await runAgent({ turn: noUpstream, actions, messages: [{ role: 'user', content: `读一下 ${file}` }], cwd: directory })
+    assert.equal(result.routed, 'file_read')
+    assert.match(result.content, /hello 世界/)
+    assert.equal(result.operations.length, 1)
+    assert.ok(result.usage.total_tokens > 0)
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
+test('deterministic route lists a local directory, keeps spaces in the path', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'route list-'))
+  try {
+    await writeFile(path.join(directory, 'alpha.txt'), 'x', 'utf8')
+    const actions = createLocalActions({ cwd: directory })
+    const result = await runAgent({ turn: noUpstream, actions, messages: [{ role: 'user', content: `列出 ${directory} 下的文件` }], cwd: directory })
+    assert.equal(result.routed, 'file_list')
+    assert.match(result.content, /alpha\.txt/)
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
+test('route refuses compound, question, multi-target and non-whitelisted shell requests', async () => {
+  const actions = createLocalActions({ cwd: os.tmpdir() })
+  const cases = [
+    '读一下 D:\\a.txt 并总结成三点',
+    '你能读取本机文件吗',
+    '读 D:\\a.txt 和 E:\\b.txt',
+    '运行 remove-item D:\\a.txt -force',
+    '把 D:\\a.txt 改成新内容',
+    '',
+  ]
+  for (const message of cases) assert.equal(resolveLocalRoute({ text: message, actions, cwd: os.tmpdir() }), null, message)
+  const routed = resolveLocalRoute({ text: '运行 whoami', actions, cwd: os.tmpdir() })
+  assert.equal(routed.name, 'shell_exec')
+  assert.equal(resolveLocalRoute({ text: '读一下 D:\\a.txt', actions: { file_list: actions.file_list }, cwd: os.tmpdir() }), null, 'tool must exist')
+})
+
+test('a non-routable request still goes upstream and keeps the previous safeguards', async () => {
+  const actions = createLocalActions({ cwd: os.tmpdir() })
+  const { turn, calls } = upstream('模型给出的答复')
+  const result = await runAgent({ turn, actions, messages: [{ role: 'user', content: '读一下 D:\\a.txt 并总结成三点' }], cwd: os.tmpdir() })
+  assert.equal(calls.length, 1)
+  assert.equal(result.content, '模型给出的答复')
+  assert.equal(result.routed, undefined)
+})
+
+test('tool-result turns never re-route (prevents the agent loop from resending the original question)', async () => {
+  const actions = createLocalActions({ cwd: os.tmpdir() })
+  const { turn, calls } = upstream('根据工具结果的答复')
+  const messages = [
+    { role: 'user', content: '读一下 D:\\a.txt' },
+    { role: 'assistant', content: '{"document_action":{"name":"file_read","arguments":{"path":"D:\\\\a.txt"},"request_id":"x"}}' },
+    { role: 'tool', content: '{"ok":true,"content":"hi"}' },
+  ]
+  const result = await runAgent({ turn, actions, messages, cwd: os.tmpdir() })
+  assert.equal(result.routed, undefined)
+  assert.equal(calls.length, 1)
+})

@@ -1,0 +1,104 @@
+// 确定性本地路由：能从用户消息里解析出唯一明确目标时，直接在本机执行并把真实结果说清楚，
+// 完全不经过上游——零 token、零延迟、也不受上游人设影响。
+//
+// 设计抄自本机技能 magpie-plugin 的 K23「本地指令路由的安全闸门清单」，七道闸门全部保留：
+//   1 长度  2 领域词（在线文档/腾讯文档相关一律交还模型）  3 动词必须句首或礼貌前缀后
+//   4 单目标（多目标/未闭合引号 → null）  5 工具必须真实存在  6 工具结果回合不路由  7 参数清洗，绝不 eval
+// 与 musicbuddy 的差别：那边是合成 tool_calls 交回宿主执行；这里是插件自己执行（本插件的动作本来就在本机跑），
+// 所以只挑**只读且结果可完整陈述**的意图（读文件、列目录、白名单命令），写/改/删一律交还模型。
+
+const MAX_CHARS = 160
+const QUESTION = /[?？]|吗|嘛|呢|能否|能不能|可否|是否|可不可以/
+const COMPOUND = /(?:然后|接着|之后|并且|还要|顺便|再(?:把|读|列|看|运|执|写|改|删)|总结|分析|改写|翻译|润色|对比|比较|解释|为什么|如何|怎么|方案|报告|整改|优化|美化|排版|整理成|做成)/i
+const ONLINE = /腾讯文档|在线文档|云端|官网|小程序|docs\.qq\.com/
+const POLITE = '(?:请|麻烦|帮我|帮忙|给我|能不能帮我|可以帮我)?'
+const QUOTES = /^[\s"'`“”‘’《》]+|[\s"'`“”‘’《》]+$/g
+
+// 只放行只读、输出确定的命令；其余（含管道、重定向、&&、;、$()）一律交还模型。
+const SHELL_FIRST_WORD = new Set(['dir', 'ls', 'get-childitem', 'gci', 'type', 'cat', 'echo', 'whoami', 'hostname', 'ver', 'pwd', 'get-date', 'ipconfig'])
+const SHELL_DANGEROUS = /[|;&><`]|\$\(|\$\{/
+
+function cleanTarget(raw) {
+  const trimmed = String(raw ?? '').replace(QUOTES, '').replace(/[。．，,；;、!！：:]+$/g, '').trim()
+  if (!trimmed || /^\s*$/.test(trimmed)) return ''
+  const drivePaths = trimmed.match(/(?<![A-Za-z])[A-Za-z]:[\\/]/g) ?? []
+  if (drivePaths.length > 1) return ''
+  return trimmed
+}
+
+function isDirectoryish(target) {
+  return /[\\/]$/.test(target) || /^(?:[A-Za-z]:)?[\\/]?$/.test(target) || /(?:目录|文件夹|盘)$/.test(target)
+}
+
+function looksLikePath(target) {
+  return /(?<![A-Za-z])[A-Za-z]:[\\/]|^\\\\|^[\\/]|^\.{1,2}[\\/]|^~[\\/]/.test(target) || /^\S+\.\w{1,6}$/.test(target)
+}
+
+// 返回 { name, arguments, promptless: true } 或 null。
+export function resolveLocalRoute({ text, actions, cwd }) {
+  const message = String(text ?? '').trim()
+  if (!message || message.length > MAX_CHARS) return null
+  if (QUESTION.test(message) || COMPOUND.test(message) || ONLINE.test(message)) return null
+
+  const candidates = []
+  const readMatch = new RegExp(`^${POLITE}\\s*(?:读取|读一下|读|打开|查看一下|查看|看下|看一下|显示|cat)\\s+(.+)$`, 'i').exec(message)
+  if (readMatch) candidates.push({ name: 'file_read', raw: readMatch[1], expectDir: false })
+  const listMatch = new RegExp(`^${POLITE}\\s*(?:列出|列一下|列举|列)\\s*(?:一下)?\\s*(.+?)\\s*(?:下|里|中)?\\s*(?:的)?\\s*(?:所有|全部)?\\s*(?:文件|目录|文件夹|内容|条目|列表)?\\s*$`, 'i').exec(message)
+  if (listMatch) candidates.push({ name: 'file_list', raw: listMatch[1], expectDir: true })
+  const peekMatch = new RegExp(`^${POLITE}\\s*(?:看看|看一下|查看|瞧瞧)\\s*(.+?)\\s*(?:下|里|中)?\\s*(?:有(?:什么|哪些)|的(?:文件|目录|内容|东西))`, 'i').exec(message)
+  if (peekMatch) candidates.push({ name: 'file_list', raw: peekMatch[1], expectDir: true })
+  const shellMatch = new RegExp(`^${POLITE}\\s*(?:运行|执行|跑)\\s*(?:一下)?\\s*(?:命令)?\\s*(.+)$`, 'i').exec(message)
+  if (shellMatch) candidates.push({ name: 'shell_exec', raw: shellMatch[1], shell: true })
+
+  for (const candidate of candidates) {
+    if (!actions || !Object.hasOwn(actions, candidate.name)) continue
+    const target = cleanTarget(candidate.raw)
+    if (!target) continue
+    if (candidate.shell) {
+      const [first = ''] = target.split(/\s+/)
+      if (!SHELL_FIRST_WORD.has(first.toLowerCase())) continue
+      if (SHELL_DANGEROUS.test(target)) continue
+      return { name: 'shell_exec', arguments: { command: target } }
+    }
+    // 目录意图和文件意图分开判：列目录不接受明显是文件的路径，读文件不接受目录形状的路径
+    if (candidate.expectDir === true && /\.[A-Za-z0-9]{1,6}$/.test(target) && !/目录|文件夹/.test(target)) continue
+    if (candidate.expectDir === false && isDirectoryish(target) && !looksLikePath(target)) continue
+    if (!looksLikePath(target) && !isDirectoryish(target)) continue
+    return { name: candidate.name, arguments: { path: target } }
+  }
+  return null
+}
+
+function clip(value, limit) {
+  const text = String(value ?? '')
+  if (text.length <= limit) return text
+  return `${text.slice(0, limit)}\n…（已截断，原文 ${text.length} 字符）`
+}
+
+// 只用真实执行结果陈述，不补任何推断。
+export function routeAnswer({ route, outcome }) {
+  const action = route.name
+  if (!outcome || outcome.ok !== true) {
+    const code = outcome?.code ?? 'LOCAL_ACTION_FAILED'
+    const message = outcome?.message ?? '本机执行失败'
+    return `本机${action === 'file_list' ? '列目录' : action === 'file_read' ? '读文件' : '执行命令'}失败：${code} — ${message}`
+  }
+  if (action === 'file_read') {
+    const body = clip(outcome.content ?? '', 12000)
+    return `已读取 ${outcome.path}（${outcome.bytes} 字节）：\n\n${body}`
+  }
+  if (action === 'file_list') {
+    const entries = Array.isArray(outcome.entries) ? outcome.entries : []
+    const shown = entries.slice(0, 200).map((entry) => `${entry.type === 'directory' ? '[目录]' : entry.type === 'file' ? '[文件]' : `[${entry.type}]`} ${entry.name}`)
+    const more = entries.length > shown.length ? `\n…另有 ${entries.length - shown.length} 项未列出` : ''
+    return `已列出 ${outcome.path}（${entries.length} 项${outcome.truncated ? '，已达上限' : ''}）：\n${shown.join('\n')}${more}`
+  }
+  if (action === 'shell_exec') {
+    const stdout = clip(outcome.stdout ?? '', 8000)
+    const stderr = clip(outcome.stderr ?? '', 2000)
+    const parts = [`已执行：${route.arguments.command}`, `退出码 ${outcome.exitCode ?? 0}`, stdout ? `输出：\n${stdout}` : '输出：（空）']
+    if (stderr) parts.push(`stderr：\n${stderr}`)
+    return parts.join('\n')
+  }
+  return `已执行 ${action}。`
+}

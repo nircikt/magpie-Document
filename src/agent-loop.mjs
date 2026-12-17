@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { resolveLocalRoute, routeAnswer } from './local-route.mjs'
 
 function requestError(message, status = 400) {
   return Object.assign(new Error(message), { status })
@@ -219,6 +220,29 @@ export async function runAgent({ turn, messages, previous, actions, cwd, signal,
   let probed = false
   let parserCorrections = 0
   let finalCorrections = 0
+
+  // 确定性本地路由（magpie-plugin K23）：能解析出唯一只读目标的请求直接本机执行，零上游。
+  // 工具结果回合绝不走这里，否则 agent 循环会把原始问题反复重发。
+  if (localTask && newestUser && !messages.some((message) => message.role === 'tool')) {
+    const route = resolveLocalRoute({ text: messageText(newestUser.content), actions, cwd })
+    if (route) {
+      signal?.throwIfAborted()
+      const outcome = await actions[route.name].execute(route.arguments, { signal })
+      const content = routeAnswer({ route, outcome })
+      const usage = clientUsage(messages, content)
+      return {
+        content,
+        reasoning: '',
+        usage,
+        upstreamUsage: null,
+        threadId: '',
+        operations: [{ name: route.name, arguments: route.arguments, ok: outcome.ok === true, result: outcome }],
+        routed: route.name,
+        messages: [...rendered, JSON.stringify({ role: 'assistant', content })],
+      }
+    }
+  }
+
   for (let iteration = 0; iteration < maxTurns; iteration += 1) {
     signal?.throwIfAborted()
     const result = await turn(text, threadId)
