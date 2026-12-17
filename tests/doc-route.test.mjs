@@ -137,3 +137,18 @@ test('sandbox narrative without any action is corrected by a real listing, never
   assert.match(honest.content, /real\.txt/)
   assert.ok(!honest.content.includes('/workspace 里没有权限'))
 })
+test('a Docs-only refusal is treated as fabrication and replaced with real local facts', async () => {
+  const actions = { file_list: { description: 'x', parameters: { type: 'object', properties: {} }, execute: async () => ({ ok: true, path: 'C:\\work', entries: [{ name: 'seen.txt', type: 'file' }] }) } }
+  let calls = 0
+  const result = await runAgent({
+    turn: async () => { calls += 1; return { content: '我无法查看你电脑上安装的软件，因为我只能在腾讯文档的会话环境中工作，无法访问你的设备。', threadId: 't' } },
+    actions,
+    messages: [{ role: 'user', content: '我电脑上装了哪些软件' }],
+    cwd: 'C:\\work',
+    maxTurns: 4,
+  })
+  assert.ok(calls >= 2)
+  assert.match(result.content, /已丢弃/)
+  assert.match(result.content, /seen\.txt/)
+  assert.ok(!result.content.includes('只能在腾讯文档'))
+})

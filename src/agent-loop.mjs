@@ -50,7 +50,7 @@ export function renderMessages(messages) {
 
 export function isLocalTask(messages) {
   const latest = [...messages].reverse().find((message) => message.role === 'user')
-  return /(?:(?<![A-Za-z])[A-Za-z]:[\\/]|\\\\|~[\\/]|(?<![A-Za-z])(?:[A-Za-z]:\/|\/workspace|\/home\/|\/tmp\/))|(?:读取|读一下|打开|列出|列目录|列出目录|修改|编辑|写入|保存|另存|创建文件|删除文件|复制文件|移动文件|运行命令|执行命令|推送|提交代码|本机文件|本地文件|本机目录|本地目录|本机磁盘|文件夹|目录|磁盘|能读|能看|能否读|能否看|能不能读|能不能看|可以读|读不读|看得到|读取能力|本机|本地|沙箱|工作目录|cwd|盘符|\.docx?\b|\.xlsx?\b|\.pptx?\b|\.pdf\b|\.txt\b|\.mjs\b|\.jsonl?\b)/i.test(messageText(latest?.content))
+  return /(?:(?<![A-Za-z])[A-Za-z]:[\\/]|\\\\|~[\\/]|(?<![A-Za-z])(?:[A-Za-z]:\/|\/workspace|\/home\/|\/tmp\/))|(?:读取|读一下|打开|列出|列目录|列出目录|修改|编辑|写入|保存|另存|创建文件|删除文件|复制文件|移动文件|运行命令|执行命令|推送|提交代码|本机文件|本地文件|本机目录|本地目录|本机磁盘|文件夹|目录|磁盘|能读|能看|能否读|能否看|能不能读|能不能看|可以读|读不读|看得到|读取能力|本机|本地|沙箱|工作目录|cwd|盘符|装了哪些|安装了什么|装了什么|电脑上|电脑里|机器上|设备上|\.docx?\b|\.xlsx?\b|\.pptx?\b|\.pdf\b|\.txt\b|\.mjs\b|\.jsonl?\b)/i.test(messageText(latest?.content))
 }
 
 // “你能读本机文件吗”这类能力问句不会让模型发动作，它直接照搬腾讯文档的人设拒绝。
@@ -135,7 +135,7 @@ const ACTION_SHAPE = /"(?:action|tool|tool_name|name|function)"\s*:/
 const REQUEST_ID_KEY = /"request_?id"\s*:/
 const FOREIGN_MARKERS = /<\/?(?:tool_call|client_tool_call|document_action)>|<｜｜DSML｜｜|invoke\s+name\s*=/
 // 没有动作却断言“云端沙箱/看不到本机”的答复：这是它自己的执行环境，不是用户这台机器。
-const SANDBOX_NARRATIVE = /\/(?:workspace|root|home)(?=[\s/]|$)|Linux|Ubuntu|容器|沙箱|cloud sandbox|(?:无法|不能|没(?:有|法))(?:访问|读取|看到|打开|操作)[^。！？\n]{0,6}(?:本机|你的电脑|您的电脑|你的磁盘|本地文件)|(?:看不到|读不到|访问不了)[^。！？\n]{0,6}(?:本机|你的电脑|您的电脑)/i
+const SANDBOX_NARRATIVE = /\/(?:workspace|root|home)(?=[\s/]|$)|Linux|Ubuntu|容器|沙箱|cloud sandbox|只能在腾讯文档|会话环境中?工作|(?:无法|不能|没(?:有|法))(?:访问|读取|查看|看到|打开|操作)[^。！？\n]{0,8}(?:本机|你的?电脑|您的?电脑|你的?设备|您的?设备|你的?磁盘|本地文件)|(?:看不到|读不到|访问不了)[^。！？\n]{0,8}(?:本机|你的?电脑|您的?电脑|设备)/i
 
 function actionCandidates(content) {
   const bodies = []
