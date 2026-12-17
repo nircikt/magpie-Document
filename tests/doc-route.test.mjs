@@ -152,3 +152,19 @@ test('a Docs-only refusal is treated as fabrication and replaced with real local
   assert.match(result.content, /seen\.txt/)
   assert.ok(!result.content.includes('只能在腾讯文档'))
 })
+test('target-first phrasings route to the right action with a clean path', async () => {
+  const actions = createLocalActions({ cwd: process.cwd() })
+  const cases = [
+    ['帮我看看 D:\\ascii.ps1', 'file_read', 'D:\\ascii.ps1'],
+    ['D:\\ascii.ps1 里写的啥', 'file_read', 'D:\\ascii.ps1'],
+    ['把 D:\\ascii.ps1 读给我听', 'file_read', 'D:\\ascii.ps1'],
+    ['D:\\DSH NEXT 下有什么', 'file_list', 'D:\\DSH NEXT'],
+    ['看看 D:\\DSH NEXT 里都有啥', 'file_list', 'D:\\DSH NEXT'],
+  ]
+  for (const [text, name, target] of cases) {
+    const route = resolveLocalRoute({ text, actions })
+    assert.equal(route?.name, name, text)
+    assert.equal(route.arguments.path, target, text)
+  }
+  for (const text of ['读一下 D:\\a.txt 并总结成三点', '把 D:\\a.txt 改成 hello', '我电脑上有什么软件']) assert.equal(resolveLocalRoute({ text, actions }), null, text)
+})

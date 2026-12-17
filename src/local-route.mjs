@@ -53,11 +53,18 @@ export function resolveLocalRoute({ text, actions, cwd }) {
   if (QUESTION.test(message) || COMPOUND.test(message) || ONLINE.test(message)) return null
 
   const candidates = []
-  const readMatch = new RegExp(`^${POLITE}\\s*(?:读取|读一下|读|打开|查看一下|查看|看下|看一下|显示|cat)\\s+(.+)$`, 'i').exec(message)
+  // 目标在前的说法先判（更具体）：「<路径> 里写的啥」「<路径> 下有什么」「把 <路径> 读给我听」
+  const tailRead = new RegExp(`^${POLITE}\\s*(?:看看|看一下|看下|查看|瞧瞧)?\\s*(.+?)\\s*(?:里面|里)?\\s*(?:是)?(?:写的|写了|内容是|内容为)\\s*(?:啥|什么|什么内容|哪些内容|啥内容)?\\s*[。!！]*$`, 'i').exec(message)
+  if (tailRead) candidates.push({ name: 'file_read', raw: tailRead[1], expectDir: false })
+  const baReading = /^把\s*(.+?)\s*(?:读|念)(?:给我听|给我看|一下|一读)?\s*[。!！]*$/.exec(message)
+  if (baReading) candidates.push({ name: 'file_read', raw: baReading[1], expectDir: false })
+  const tailList = new RegExp(`^${POLITE}\\s*(?:看看|看一下|看下|查看|瞧瞧|列一下|列出)?\\s*(.+?)\\s*(?:下面|下|里面|里|中)?\\s*(?:都)?(?:有|放着|装了)\\s*(?:什么|啥|哪些东西|哪些文件|哪些|啥东西)\\s*[?？]*$`, 'i').exec(message)
+  if (tailList) candidates.push({ name: 'file_list', raw: tailList[1], expectDir: true })
+  const readMatch = new RegExp(`^${POLITE}\\s*(?:读取|读一下|读给我听|读|打开|查看一下|查看|看下|看一下|看看|瞧瞧|显示|cat)\\s+(.+)$`, 'i').exec(message)
   if (readMatch) candidates.push({ name: 'file_read', raw: readMatch[1], expectDir: false })
   const listMatch = new RegExp(`^${POLITE}\\s*(?:列出|列一下|列举|列)\\s*(?:一下)?\\s*(.+?)\\s*(?:下|里|中)?\\s*(?:的)?\\s*(?:所有|全部)?\\s*(?:文件|目录|文件夹|内容|条目|列表)?\\s*$`, 'i').exec(message)
   if (listMatch) candidates.push({ name: 'file_list', raw: listMatch[1], expectDir: true })
-  const peekMatch = new RegExp(`^${POLITE}\\s*(?:看看|看一下|查看|瞧瞧)\\s*(.+?)\\s*(?:下|里|中)?\\s*(?:有(?:什么|哪些)|的(?:文件|目录|内容|东西))`, 'i').exec(message)
+  const peekMatch = new RegExp(`^${POLITE}\\s*(?:看看|看一下|查看|瞧瞧)\\s*(.+?)\\s*(?:下|里|中)?\\s*(?:有(?:什么|哪些|啥)|的(?:文件|目录|内容|东西))`, 'i').exec(message)
   if (peekMatch) candidates.push({ name: 'file_list', raw: peekMatch[1], expectDir: true })
   const shellMatch = new RegExp(`^${POLITE}\\s*(?:运行|执行|跑)\\s*(?:一下)?\\s*(?:命令)?\\s*(.+)$`, 'i').exec(message)
   if (shellMatch) candidates.push({ name: 'shell_exec', raw: shellMatch[1], shell: true })
