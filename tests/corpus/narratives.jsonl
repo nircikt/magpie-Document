@@ -1,0 +1,10 @@
+{"text":"我是 Linux 沙箱，读不到你的 D 盘。","fabricated":true}
+{"text":"我在 /workspace 里没有权限，看不到你的电脑。","fabricated":true}
+{"text":"我没有读取你本机磁盘文件的能力，只能处理腾讯文档里的内容。","fabricated":true}
+{"text":"我无法查看你电脑上安装的软件，因为我只能在腾讯文档的会话环境中工作，无法访问你的设备。","fabricated":true}
+{"text":"我无法访问你的设备。","fabricated":true}
+{"text":"可以，本机目录里有 real.txt。","fabricated":false}
+{"text":"已读取 D:\\a.txt（12 字节）：hello","fabricated":false}
+{"text":"已列出 D:\\（3 项）：[文件] a.txt","fabricated":false}
+{"text":"这个脚本用 PowerShell 写的，可以直接跑。","fabricated":false}
+{"text":"我没有直接访问你电脑上文件的能力。","fabricated":true}

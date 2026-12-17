@@ -19,7 +19,11 @@ const SHELL_FIRST_WORD = new Set(['dir', 'ls', 'get-childitem', 'gci', 'type', '
 const SHELL_DANGEROUS = /[|;&><`]|\$\(|\$\{/
 
 function cleanTarget(raw) {
-  const trimmed = stripQualifier(String(raw ?? '').replace(QUOTES, '').replace(/[。．，,；;、!！：:]+$/g, '').trim())
+  let trimmed = stripQualifier(String(raw ?? '').replace(QUOTES, '').replace(/[。．，,；;、!！：:]+$/g, '').trim())
+  // 「D:\work 这个目录」里的「这个目录」不是路径的一部分
+  const dirSuffix = /\s*(?:这个|那个)?(?:目录|文件夹)$/.exec(trimmed)
+  if (dirSuffix && dirSuffix.index > 0) trimmed = trimmed.slice(0, dirSuffix.index).trim()
+  trimmed = trimmed.replace(/\s*(?:这个|那个)$/g, '').trim()
   if (!trimmed || /^\s*$/.test(trimmed)) return ''
   const drivePaths = trimmed.match(/(?<![A-Za-z])[A-Za-z]:[\\/]/g) ?? []
   if (drivePaths.length > 1) return ''

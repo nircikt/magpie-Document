@@ -43,3 +43,24 @@ magpie plugin login magpie-document
 npm test
 node scripts/check.mjs
 ```
+
+## 零操作即不采纳（1.4.0）
+
+本机任务在模型给出最终文字前，只要还没有执行过任何动作，就先由本机执行器真实跑一次 `file_list` 作为基准：
+
+- 模型据此给出动作 → 正常执行、回灌，直到完成；
+- 模型不改口、一条动作都没有 → **它的文字不当结论**，直接返回「本轮模型没有执行任何本机动作，它的回答未采纳」+ 真实列举到的条目；
+- 能力问句（能读本机文件吗）有实测基准时允许直接回答；
+- “云端沙箱 / 只能在腾讯文档 / 看不到你的电脑”这类叙述单独走编造门禁，措辞按语料库持续扩充。
+
+## 真机问句回归语料
+
+`tests/corpus/routing.jsonl`（问句 → 期望 `upstream` 或 `route:<动作名>:<path|command>`）与 `tests/corpus/narratives.jsonl`（句子 → 是否属于编造叙述）。真机每漏一条就加一条：
+
+```sh
+node scripts/corpus.mjs check
+node scripts/corpus.mjs add "读一下 D:\ascii.ps1 前 10 行" "route:file_read:D:\ascii.ps1"
+node scripts/corpus.mjs add-narrative "我没有直接访问你电脑上文件的能力。" true
+```
+
+语料断言同时跑在 `npm test` 里（`tests/doc-corpus.test.mjs`）。

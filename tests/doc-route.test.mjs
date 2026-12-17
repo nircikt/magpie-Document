@@ -59,13 +59,22 @@ test('route refuses compound, question, multi-target and non-whitelisted shell r
   assert.equal(resolveLocalRoute({ text: '读一下 D:\\a.txt', actions: { file_list: actions.file_list }, cwd: os.tmpdir() }), null, 'tool must exist')
 })
 
-test('a non-routable request still goes upstream and keeps the previous safeguards', async () => {
+test('a compound local request goes upstream and a zero-action answer is not adopted', async () => {
   const actions = createLocalActions({ cwd: os.tmpdir() })
   const { turn, calls } = upstream('模型给出的答复')
   const result = await runAgent({ turn, actions, messages: [{ role: 'user', content: '读一下 D:\\a.txt 并总结成三点' }], cwd: os.tmpdir() })
+  assert.ok(calls.length >= 1)
+  assert.equal(result.routed, undefined)
+  assert.match(result.content, /未采纳/)
+  assert.notEqual(result.content, '模型给出的答复')
+})
+
+test('a purely conversational request goes upstream and keeps its answer', async () => {
+  const actions = createLocalActions({ cwd: os.tmpdir() })
+  const { turn, calls } = upstream('模型给出的答复')
+  const result = await runAgent({ turn, actions, messages: [{ role: 'user', content: '帮我把这段话总结成三点：今天天气不错，适合散步。' }], cwd: os.tmpdir() })
   assert.equal(calls.length, 1)
   assert.equal(result.content, '模型给出的答复')
-  assert.equal(result.routed, undefined)
 })
 
 test('tool-result turns never re-route (prevents the agent loop from resending the original question)', async () => {
@@ -78,7 +87,8 @@ test('tool-result turns never re-route (prevents the agent loop from resending t
   ]
   const result = await runAgent({ turn, actions, messages, cwd: os.tmpdir() })
   assert.equal(result.routed, undefined)
-  assert.equal(calls.length, 1)
+  assert.ok(calls.length >= 1)
+  assert.ok(!result.content.startsWith('已读取'), 'a tool-result turn must not be answered by the local route')
 })
 
 test('qualifier tails are stripped from routed paths and failures report the real code', async () => {
@@ -167,4 +177,23 @@ test('target-first phrasings route to the right action with a clean path', async
     assert.equal(route.arguments.path, target, text)
   }
   for (const text of ['读一下 D:\\a.txt 并总结成三点', '把 D:\\a.txt 改成 hello', '我电脑上有什么软件']) assert.equal(resolveLocalRoute({ text, actions }), null, text)
+})
+test('zero-action answers on local tasks are not adopted', async () => {
+  const actions = { file_list: { description: 'x', parameters: { type: 'object', properties: {} }, execute: async () => ({ ok: true, path: 'C:\\work', entries: [{ name: 'seen.txt', type: 'file' }] }) } }
+  const result = await runAgent({
+    turn: async () => ({ content: '这个目录里有两个文件：a 和 b。', threadId: 't' }),
+    actions,
+    messages: [{ role: 'user', content: 'C:\\work 里为什么这么大' }],
+    cwd: 'C:\\work',
+    maxTurns: 4,
+  })
+  assert.match(result.content, /未采纳/)
+  assert.match(result.content, /seen\.txt/)
+  assert.ok(!result.content.includes('a 和 b'))
+})
+
+test('directory suffix words are not part of the routed path', async () => {
+  const actions = createLocalActions({ cwd: process.cwd() })
+  assert.equal(resolveLocalRoute({ text: '列出 D:\\DSH NEXT 这个目录', actions })?.arguments.path, 'D:\\DSH NEXT')
+  assert.equal(resolveLocalRoute({ text: '列出 D:\\DSH NEXT 目录', actions })?.arguments.path, 'D:\\DSH NEXT')
 })

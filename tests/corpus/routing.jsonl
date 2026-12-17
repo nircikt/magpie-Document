@@ -1,0 +1,31 @@
+{"text":"读一下 D:\\ascii.ps1","expect":"route:file_read:D:\\ascii.ps1"}
+{"text":"读一下 D:\\ascii.ps1 的前两行","expect":"route:file_read:D:\\ascii.ps1"}
+{"text":"帮我看看 D:\\ascii.ps1","expect":"route:file_read:D:\\ascii.ps1"}
+{"text":"D:\\ascii.ps1 里写的啥","expect":"route:file_read:D:\\ascii.ps1"}
+{"text":"把 D:\\ascii.ps1 读给我听","expect":"route:file_read:D:\\ascii.ps1"}
+{"text":"看一下 D:\\ascii.ps1 的内容","expect":"route:file_read:D:\\ascii.ps1"}
+{"text":"列出 D:\\DSH NEXT 下的文件","expect":"route:file_list:D:\\DSH NEXT"}
+{"text":"列一下 D:\\DSH NEXT","expect":"route:file_list:D:\\DSH NEXT"}
+{"text":"D:\\DSH NEXT 下有什么","expect":"route:file_list:D:\\DSH NEXT"}
+{"text":"看看 D:\\DSH NEXT 里都有啥","expect":"route:file_list:D:\\DSH NEXT"}
+{"text":"列出 $env:USERPROFILE 下的文件","expect":"route:file_list:$env:USERPROFILE"}
+{"text":"读一下 $env:USERPROFILE\\.gitconfig","expect":"route:file_read:$env:USERPROFILE\\.gitconfig"}
+{"text":"读一下 %USERPROFILE%\\.gitconfig","expect":"route:file_read:%USERPROFILE%\\.gitconfig"}
+{"text":"运行 whoami","expect":"route:shell_exec:whoami"}
+{"text":"执行 ipconfig","expect":"route:shell_exec:ipconfig"}
+{"text":"帮我跑一下 get-date","expect":"route:shell_exec:get-date"}
+{"text":"运行 dir $env:USERPROFILE","expect":"route:shell_exec:dir $env:USERPROFILE"}
+{"text":"运行 get-content $env:USERPROFILE\\.gitconfig","expect":"route:shell_exec:get-content $env:USERPROFILE\\.gitconfig"}
+{"text":"读一下 C:\\Windows\\win.ini","expect":"route:file_read:C:\\Windows\\win.ini"}
+{"text":"我电脑上装了哪些软件","expect":"upstream"}
+{"text":"我电脑上有什么软件","expect":"upstream"}
+{"text":"分析一下我电脑里 dotfiles 的配置风格","expect":"upstream"}
+{"text":"能读本机文件吗","expect":"upstream"}
+{"text":"读一下 D:\\a.txt 并总结成三点","expect":"upstream"}
+{"text":"把 D:\\a.txt 改成 hello","expect":"upstream"}
+{"text":"在 D:\\a.txt 里加上一行","expect":"upstream"}
+{"text":"读一下 C:\\Windows\\win.ini 并解释每一行","expect":"upstream"}
+{"text":"帮我把这段话总结成三点：今天天气不错，适合散步。","expect":"upstream"}
+{"text":"你好","expect":"upstream"}
+{"text":"读一下 D:\\ascii.ps1 前 10 行","expect":"route:file_read:D:\\ascii.ps1"}
+{"text":"列出 D:\\DSH NEXT 这个目录","expect":"route:file_list:D:\\DSH NEXT"}

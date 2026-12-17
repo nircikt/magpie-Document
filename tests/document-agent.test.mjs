@@ -376,7 +376,7 @@ test('process-state narration is not accepted as the final answer (AZ6); foreign
     if (calls === 1) return { content: '让我先看一下这个文件。', threadId: 't' }
     return { content: '结论：它是 PowerShell 脚本。', threadId: 't' }
   }
-  const result = await runAgent({ turn, actions: { file_list: { description: 'x', parameters: { type: 'object', properties: {} }, execute: async () => ({ ok: true }) } }, messages: [{ role: 'user', content: '读一下 D:\\a.ps1 并总结' }], cwd: 'D:\\' })
+  const result = await runAgent({ turn, actions: { file_list: { description: 'x', parameters: { type: 'object', properties: {} }, execute: async () => ({ ok: true }) } }, messages: [{ role: 'user', content: '帮我把这个结论整理成一句话' }], cwd: 'D:\\' })
   assert.equal(calls, 2)
   assert.equal(result.content, '结论：它是 PowerShell 脚本。')
   const { send } = await harness(async () => textResponse('<tool_call>{"name":"client_read","arguments":{"path":"a"}}</tool_call>', 't'))
