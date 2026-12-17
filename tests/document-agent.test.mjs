@@ -340,3 +340,47 @@ test('capability question is grounded by a real directory probe instead of a san
   assert.ok(prompts[1].includes('real.txt'), 'the real listing is fed back as ground truth')
   assert.ok(prompts[1].includes('不要再声称无法访问本机'))
 })
+
+test('malformed action is fed back as internal_tool_parser and a corrected bare-tag call executes (AZ2/AZ5)', async () => {
+  const writes = []
+  const prompts = []
+  let calls = 0
+  let requestId = ''
+  const actions = {
+    file_write: {
+      description: '写入本机文本文件',
+      parameters: { type: 'object', properties: { path: { type: 'string' }, content: { type: 'string' } } },
+      execute: async (args) => { writes.push(args); return { ok: true } },
+    },
+  }
+  const turn = async (prompt) => {
+    prompts.push(prompt)
+    calls += 1
+    requestId ||= /"request_id":"([^"]+)"/.exec(prompt)?.[1] ?? ''
+    if (calls === 1) return { content: `<document_action>{"document_action":{"request_id":"${requestId}","name":"file_write","arguments":{"path":"D:\\\\a.txt","content":"x"}`, threadId: 't' }
+    if (calls === 2) return { content: `<document_action>{"request_id":"${requestId}","name":"file_write","arguments":{"path":"D:\\\\a.txt","content":"x"}}</document_action>`, threadId: 't' }
+    return { content: '写好了', threadId: 't' }
+  }
+  const result = await runAgent({ turn, actions, messages: [{ role: 'user', content: '把 x 写入 D:\\a.txt' }], cwd: 'D:\\' })
+  assert.equal(result.content, '写好了')
+  assert.equal(calls, 3)
+  assert.equal(writes.length, 1)
+  assert.ok(prompts[1].includes('internal_tool_parser'), 'the parse error is fed back for self-correction')
+  assert.ok(!JSON.stringify(result).includes('document_action'))
+})
+
+test('process-state narration is not accepted as the final answer (AZ6); foreign markers never leak', async () => {
+  let calls = 0
+  const turn = async () => {
+    calls += 1
+    if (calls === 1) return { content: '让我先看一下这个文件。', threadId: 't' }
+    return { content: '结论：它是 PowerShell 脚本。', threadId: 't' }
+  }
+  const result = await runAgent({ turn, actions: { file_list: { description: 'x', parameters: { type: 'object', properties: {} }, execute: async () => ({ ok: true }) } }, messages: [{ role: 'user', content: '读一下 D:\\a.ps1 并总结' }], cwd: 'D:\\' })
+  assert.equal(calls, 2)
+  assert.equal(result.content, '结论：它是 PowerShell 脚本。')
+  const { send } = await harness(async () => textResponse('<tool_call>{"name":"client_read","arguments":{"path":"a"}}</tool_call>', 't'))
+  const leaked = await send([{ role: 'user', content: '读取本机文件 D:\\a.txt' }])
+  assert.equal(leaked.response.status, 502)
+  assert.ok(!JSON.stringify(leaked.data).includes('tool_call'))
+})

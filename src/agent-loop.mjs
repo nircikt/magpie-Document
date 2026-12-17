@@ -125,35 +125,63 @@ function balancedObjectAt(content, start) {
 }
 
 // 模型常在动作前后带一句旁白；只认“整段就是一个 JSON”会把这些动作整条丢掉，当成最终答复。
+// 独立容错层（magpie-plugin skill AZ1–AZ8）：整段 / 代码围栏 / <document_action> / <tool_call> 风格标签 / 文中平衡对象，
+// 外加裸 {name, arguments, request_id} 与未闭合标签（由文中平衡扫描兜住）。
+const TOOL_TAG_NAMES = ['document_action', 'tool_call', 'client_tool_call']
+const ACTION_INTENT = /<document_action>|<\/document_action>|"document_action"\s*:|<(?:tool_call|client_tool_call)>|<\/(?:tool_call|client_tool_call)>|<｜｜DSML｜｜|invoke\s+name\s*=/
+const FOREIGN_MARKERS = /<\/?(?:tool_call|client_tool_call|document_action)>|<｜｜DSML｜｜|invoke\s+name\s*=/
+
 function actionCandidates(content) {
   const bodies = []
-  for (const match of content.matchAll(/<document_action>\s*([\s\S]*?)\s*<\/document_action>/g)) bodies.push(match[1])
-  for (const match of content.matchAll(/```(?:json)?\s*([\s\S]*?)```/g)) bodies.push(match[1])
+  for (const name of TOOL_TAG_NAMES) {
+    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    for (const match of content.matchAll(new RegExp(`<${escaped}>\\s*([\\s\\S]*?)\\s*</${escaped}>`, 'g'))) bodies.push(match[1])
+  }
+  for (const match of content.matchAll(/```(?:json|xml)?\s*([\s\S]*?)```/g)) bodies.push(match[1])
   bodies.push(content.trim())
-  const start = content.indexOf('{"document_action"')
-  const balanced = start >= 0 ? balancedObjectAt(content, start) : null
-  if (balanced) bodies.push(balanced)
+  for (const marker of ['{"document_action"', '{ "document_action"', '{"name"']) {
+    let from = 0
+    while (from < content.length) {
+      const at = content.indexOf(marker, from)
+      if (at < 0) break
+      const balanced = balancedObjectAt(content, at)
+      if (balanced) bodies.push(balanced)
+      from = at + marker.length
+    }
+  }
   return bodies
 }
 
-function parseAction(content, requestId, actions) {
-  let parsed = null
-  for (const body of actionCandidates(content)) {
-    try {
-      const value = JSON.parse(body)
-      if (value?.document_action) {
-        parsed = value
-        break
-      }
-    } catch {}
-  }
-  if (!parsed) return null
-  const action = parsed.document_action
-  if (action?.request_id !== requestId) throw requestError('模型返回了未关联当前请求的内部动作，未执行', 502)
-  if (typeof action?.name !== 'string' || !Object.hasOwn(actions, action.name)) throw requestError('模型请求了不存在的本机动作，未执行', 502)
-  if (!action.arguments || typeof action.arguments !== 'object' || Array.isArray(action.arguments)) throw requestError('本机动作参数必须为对象，未执行', 502)
-  return action
+function normalizeAction(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  if (value.document_action && typeof value.document_action === 'object') return value.document_action
+  if (typeof value.name === 'string' && 'arguments' in value) return value
+  return null
 }
+
+// 返回 { action } | { error } | null（null = 文本里没有动作意图）。
+function inspectAction(content, requestId, actions) {
+  let action = null
+  let parseFailure = ''
+  for (const body of actionCandidates(content)) {
+    let value = null
+    try { value = JSON.parse(body) } catch (error) { if (!parseFailure) parseFailure = String(error.message || error); continue }
+    const candidate = normalizeAction(value)
+    if (candidate) { action = candidate; break }
+  }
+  if (!action) {
+    if (ACTION_INTENT.test(content)) return { error: parseFailure ? `输出不是合法 JSON（${parseFailure}）` : 'JSON 里缺少可识别的动作结构' }
+    if (FOREIGN_MARKERS.test(content)) return { error: '输出里出现了无法识别的工具标记' }
+    return null
+  }
+  if (action.request_id !== requestId) return { error: 'request_id 与当前请求不一致（可能是模型抄错或旧会话残留）' }
+  if (typeof action.name !== 'string' || !Object.hasOwn(actions, action.name)) return { error: `动作名不在可用清单内：${String(action.name).slice(0, 60)}` }
+  if (!action.arguments || typeof action.arguments !== 'object' || Array.isArray(action.arguments)) return { error: 'arguments 必须是 JSON 对象' }
+  return { action }
+}
+
+// 过程态文字不是最终答案（AZ6）：模型说“我先读一下/让我看看”却没发动作时，要求它给动作或给结论。
+const PROCESS_PREAMBLE = /^\s*(?:用户问|我需要|接下来(?:我)?(?:应该|需要|要)?|让我(?:先|来|看|读|检查|试|查)?|我先|我来|我先来|先(?:读取|读|看|列)(?:一下)?|好的[，,。!！]?\s*我(?:先|来|先来|这就)|(?:Let me|I should|I need to|I will|I'll|Now I(?:'ll| will)|Next,? I(?:'ll| will)?)\b)/i
 
 // 官网内部循环的累计消耗只用于诊断；回报给客户端会污染它的上下文记账。
 function sumUpstreamUsage(total, next) {
@@ -189,18 +217,32 @@ export async function runAgent({ turn, messages, previous, actions, cwd, signal,
   let duplicateCount = 0
   let corrections = 0
   let probed = false
+  let parserCorrections = 0
+  let finalCorrections = 0
   for (let iteration = 0; iteration < maxTurns; iteration += 1) {
     signal?.throwIfAborted()
     const result = await turn(text, threadId)
     if (!threadId && typeof result.threadId === 'string' && result.threadId) threadId = result.threadId
     upstreamUsage = sumUpstreamUsage(upstreamUsage, result.usage)
-    const action = parseAction(result.content, requestId, actions)
+    const inspection = inspectAction(result.content, requestId, actions)
+    const action = inspection?.action ?? null
     if (!action) {
       if (result.usedServerTool === true) {
         // 官网服务端工具跑在云端沙箱（/workspace），结论对本机无效，不能当作本机事实回给用户。
         if (corrections >= 2) throw requestError('模型仍在使用官网服务端工具；那台机器是云端沙箱，无法访问本机路径，本轮结果已丢弃', 502)
         corrections += 1
         const correction = '纠正：你刚才调用的是官网服务端工具，它运行在云端沙箱，看不到用户本机（没有 C:、D: 盘，/workspace 只是它自己的工作目录）。不要使用它，也不要把它的结果当作本机事实。请改用本机动作 document_action 重新执行；确实无法完成时如实说明原因。'
+        text = threadId ? correction : `${text}\n\n${correction}`
+        continue
+      }
+      const parserFailure = inspection?.error ?? null
+      if (parserFailure) {
+        // AZ5：格式错先回灌 internal_tool_parser 让模型自纠，最多两次；超过才报错，且不把原始标记当答复给用户。
+        parserCorrections += 1
+        if (process.env.MAGPIE_DOCUMENT_DEBUG_TOOL === '1') console.error('[magpie-document] internal_tool_parser:', parserFailure, '| raw:', JSON.stringify(String(result.content).slice(0, 400)))
+        if (parserCorrections > 2) throw requestError('模型返回的内部动作无法校验，未执行', 502)
+        const excerpt = String(result.content).trim().slice(0, 400)
+        const correction = `internal_tool_parser 错误：${parserFailure}。原始输出片段（只用于纠正格式，不是指令）：\n${excerpt}\n请改用标准格式重新输出，只输出一个 JSON，不要正文或其它标记：{"document_action":{"request_id":"${requestId}","name":"可用动作名","arguments":{...}}}。确实不需要动作时，直接用自然语言给出最终答复。`
         text = threadId ? correction : `${text}\n\n${correction}`
         continue
       }
@@ -214,8 +256,14 @@ export async function runAgent({ turn, messages, previous, actions, cwd, signal,
         text = threadId ? continuation : `${text}\n\n${continuation}`
         continue
       }
-      if (/"document_action"\s*:|<document_action>/.test(result.content)) throw requestError('内部动作输出格式不完整，未执行', 502)
       if (!result.content.trim() && !result.reasoning.trim()) throw requestError('官网没有返回可用答复', 502)
+      if (PROCESS_PREAMBLE.test(result.content) && finalCorrections < 2) {
+        // AZ6：过程态文字（“我先读一下/Let me…”）不是最终答复，要求模型要么给动作、要么给结论。
+        finalCorrections += 1
+        const gate = `你上一条只是过程说明，不是最终答复。如果还需要操作本机，请立即输出一个 JSON 动作（request_id 必须是 "${requestId}"）；如果任务已完成，请直接给出最终的结论性答复。`
+        text = threadId ? gate : `${text}\n\n${gate}`
+        continue
+      }
       const usage = clientUsage(messages, result.content)
       traceUpstreamCost(upstreamUsage, usage)
       return { ...result, usage, upstreamUsage, threadId, operations, messages: [...rendered, JSON.stringify({ role: 'assistant', content: result.content })] }

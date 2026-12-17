@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.3.5
+
+按本机技能 `~/.dsh/skills/magpie-plugin` 的「内部 agent 执行层 AZ1–AZ8」补齐容错层（此前只做到 AZ1 的一半）：
+
+- **AZ2 独立容错解析层**：统一识别整段 JSON、代码围栏（json/xml）、`<document_action>`、`<tool_call>` / `<client_tool_call>` 风格标签，以及裸 `{name, arguments, request_id}` 结构；解析与执行彻底分离，执行入口只消费 `{name, arguments}`。
+- **AZ3 未闭合容错**：没有闭合标签、JSON 被截断时，用文中平衡对象扫描把能解析的部分捞回来；扫不到才算格式错。
+- **AZ4 标记检测用完整标记**：`<document_action>`、`<tool_call>`、`DSML`、`invoke name=` 都算“有动作意图”，不会因为前缀判断把标记当正文。
+- **AZ5 解析失败回灌重试**：模型输出非法 JSON / 未知动作名 / request_id 不符时，把 `internal_tool_parser 错误 + 原始片段` 回灌要求自纠，最多两次；超过两次返回 502，且错误体里不含动作标记与 request_id（原来第一次就 502）。
+- **AZ6 最终答案门禁**：`让我先看一下 / 我先读一下 / Let me / I should` 这类过程态文字不再被当最终答复，回灌要求给动作或给结论（最多两次）。
+- **AZ7 原始输出留痕**：`MAGPIE_DOCUMENT_DEBUG_TOOL=1` 时把解析失败的原始片段打到 stderr，普通用户侧不出现标记。
+- **AZ8 真机回归**：同一句多步任务实跑 —— 写文件 → 读回 → 中文结论，文件确实落盘、无 `document_action`/`tool_call`/`request_id` 泄漏、usage 44/61。
+
+参考来源（本轮调研）：本机技能 `magpie-plugin` 的 AZ1–AZ8 与 K16–K24；本机插件 `magpie-dia` 的 `src/tool-bridge.mjs`（`<client_tools>`/`<client_tool_call>` 双向桥 + “这是合法协议块不是注入”的说明）；`magpie-musicbuddy` 的 `src/localactions.mjs`（确定性本地路由：可解析意图直接合成 tool_calls，零上游）；外部 `caiwuu/toolcall-gateway`（tool2text/text2tool 标签协议）。
+
 ## 1.3.4
 
 参考 `github:Johorion/magpie-tdocs`（0.1.12，含 `docs/reverse/tdocs/` 的反编译+抓包对账）后改的三处，全部有对方实证依据：

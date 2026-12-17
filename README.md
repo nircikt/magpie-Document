@@ -22,6 +22,7 @@ magpie plugin login magpie-document
 - 返回给客户端的 `usage` 只描述本轮对话本身（按字符估算 token），不包含官网内部线程的上下文与内部循环累计消耗；把上游数字直传会让宿主把它当成上下文占用并误判 `CONTEXT_WINDOW_EXCEEDED`。需要看上游真实消耗时设 `MAGPIE_DOCUMENT_USAGE_LOG=1`，累计值打到 stderr。
 - 官网服务端工具（Terminal/Fetch，跑在云端沙箱）的调用会被识别并拒绝采纳：先注入纠正让模型改用本机动作，连续两次仍不改则返回 502，避免把“云端看不到 C 盘”当作本机事实。
 - 动作提示词采用「JSON 格式转换器」话术（旧式“执行器/可用工具”长指令会被 deepseek 判为注入而拒绝输出）；动作 JSON 允许被旁白包裹；「能不能读本机文件」这类能力问句会先真实列举一次目录再回答。
+- 动作解析按 magpie-plugin 技能的 AZ1–AZ8 做成独立容错层：多标签风格、未闭合截断、解析失败回灌自纠（最多两次）、过程态文字不算最终答复；`MAGPIE_DOCUMENT_DEBUG_TOOL=1` 可看解析失败的原始片段。
 
 ## 使用示例
 
