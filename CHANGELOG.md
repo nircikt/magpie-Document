@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.1
+
+- Fix first-turn failures caused by oversized host history: compact old context while preserving the current task.
+- Keep ordinary conversation separate from local execution; greetings no longer load the local action manual.
+- Isolate implicit sessions by conversation history to avoid carrying another model's thread into Document.
+
 ## 1.2.0
 
 - Remove host tool hooks and bridge modules; execute local actions inside the provider.

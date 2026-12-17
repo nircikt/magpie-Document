@@ -1,6 +1,6 @@
 {
   "name": "magpie-Document",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "腾讯文档的反代插件",
   "type": "module",
   "scripts": { "test": "node --test tests/*.test.mjs" },

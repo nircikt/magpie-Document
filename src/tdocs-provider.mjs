@@ -171,7 +171,8 @@ export function createTdocsProvider({ fetcher, options = {} } = {}) {
             if (!Object.hasOwn(MODELS, model)) throw Object.assign(new Error('未知模型，未发送上游请求'), { status: 404 })
             const session = String(request.headers.get('x-document-session-id') || request.headers.get('x-session-id') || request.headers.get('x-conversation-id') || '').trim()
             const identity = createHash('sha256').update(String(credential.cookie)).digest('hex')
-            const sessionKey = session ? `${identity}:${model}:${session}` : ''
+            const conversationFingerprint = createHash('sha256').update(JSON.stringify(body.messages.slice(0, -1))).digest('hex')
+            const sessionKey = `${identity}:${model}:${session || conversationFingerprint}`
             const previous = sessionKey ? sessions.get(sessionKey) : null
             const turn = async (prompt, threadId) => {
               const payload = chatBody(prompt, model)

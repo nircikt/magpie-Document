@@ -46,6 +46,20 @@ test('provider only: no host tool hook, static compatible config, accurate capab
   assert.equal(plugin.provider.models()['hy4-flash-free'].api.id, 'auto')
 })
 
+test('ordinary greeting omits local action manual and oversized history is compacted without dropping current task', async () => {
+  let prompt = ''
+  const { send } = await harness(async (_, init) => {
+    prompt = JSON.parse(init.body).messages[0].content_parts[0].text
+    return textResponse('你好')
+  })
+  const messages = [{ role: 'system', content: 'x'.repeat(300000) }, ...Array.from({ length: 132 }, (_, index) => ({ role: index % 2 ? 'assistant' : 'user', content: '历史'.repeat(1500) })), { role: 'user', content: '你好' }]
+  const result = await send(messages)
+  assert.equal(result.response.status, 200)
+  assert.ok(prompt.length < 65000)
+  assert.ok(!prompt.includes('document_action'))
+  assert.ok(prompt.includes('"content":"你好"'))
+})
+
 test('same session thread persists; new sessions are isolated; a single new turn does not resend the host history', async () => {
   const requests = []
   const histories = new Map()
@@ -53,7 +67,7 @@ test('same session thread persists; new sessions are isolated; a single new turn
     const body = JSON.parse(init.body)
     requests.push(body)
     const request = body.messages[0].content_parts[0].text
-    const task = request.split('会话消息（按角色保留）：\n').at(-1) ?? ''
+    const task = request.split('会话消息：\n').at(-1) ?? ''
     const writes = /"document_action"/.test(task)
     const phrase = task?.includes('把文本 hello 写入') ? 'hello' : task?.includes('读回来') ? '读回成功 hello' : task?.includes('新会话') ? '新会话回答' : '已记住'
     histories.set(body.thread_id, [...(histories.get(body.thread_id) || []), phrase])
@@ -111,7 +125,7 @@ test('internal file action runs once, reads back the real result, and hides mech
       return textResponse('文件已写入并回读成功')
     }
     const { send, plugin } = await harness(fetcher, { cwd: temporary })
-    const result = await send([{ role: 'user', content: '创建并回读本机 test' }])
+    const result = await send([{ role: 'user', content: `创建并回读本机文件 ${target}` }])
     assert.equal(result.response.status, 200)
     assert.equal(result.data.choices[0].message.content, '文件已写入并回读成功')
     assert.equal(result.data.choices[0].finish_reason, 'stop')
@@ -122,10 +136,10 @@ test('internal file action runs once, reads back the real result, and hides mech
   assert.equal(requests[2].thread_id, 'thread-real')
     assert.equal(plugin.tool, undefined)
     assert.equal(result.data.usage.total_tokens, 300)
-    const next = await send([{ role: 'user', content: '读取刚才文件' }])
+    const next = await send([{ role: 'user', content: `读取本机文件 ${target}` }])
     assert.equal(next.response.status, 200)
     assert.equal(requests[3].thread_id, 'thread-real')
-    assert.ok(requests[3].messages[0].content_parts[0].text.includes('读取刚才文件'))
+    assert.ok(requests[3].messages[0].content_parts[0].text.includes('\u8bfb\u53d6\u672c\u673a\u6587\u4ef6'))
   } finally {
     await rm(temporary, { recursive: true, force: true })
   }
@@ -185,7 +199,7 @@ test('error JSON, no retry for chat POST, cancellation before model or mutation,
   await assert.rejects(runAgent({ turn, actions, messages: [{ role: 'user', content: 'x' }], cwd: '/', signal: aborted.signal, previous: null }), { name: 'AbortError' })
   assert.equal(ran, 0)
   const limitTurn = async (prompt) => ({ content: JSON.stringify({ document_action: { request_id: /"request_id":"([^"]+)"/.exec(prompt)[1], name: 'file_list', arguments: {} } }), threadId: 't' })
-  await assert.rejects(runAgent({ turn: limitTurn, actions, messages: [{ role: 'user', content: 'x' }], cwd: '/', maxTurns: 1 }), (error) => error.status === 502 && error.message.includes('上限'))
+  await assert.rejects(runAgent({ turn: limitTurn, actions, messages: [{ role: 'user', content: '列出本机目录 D:\\test' }], cwd: '/', maxTurns: 1 }), (error) => error.status === 502 && error.message.includes('上限'))
 })
 
 test('stream response returns the final answer only and never bridges client tools', async () => {
@@ -207,7 +221,7 @@ test('invalid/oversized agent message and duplicate mutation stop without a seco
   const turn = async () => ({ content: JSON.stringify({ document_action: { request_id: action || 'none', name: 'file_write', arguments: { path: 'x', content: 'y' } } }), threadId: 't' })
   const actions = { file_write: { description: 'none', parameters: { type: 'object' }, execute: async () => { mutations += 1; return { ok: true } } } }
   const { runAgent: freshRun } = await import('../src/agent-loop.mjs')
-  const stopped = await freshRun({ turn: async (text) => { action = /"request_id":"([^"]+)"/.exec(text)[1]; return { content: JSON.stringify({ document_action: { request_id: action, name: 'file_write', arguments: { path: 'x', content: 'y' } } }) } }, actions, messages: [{ role: 'user', content: 'write once' }], cwd: '/', maxTurns: 4 })
+  const stopped = await freshRun({ turn: async (text) => { action = /"request_id":"([^"]+)"/.exec(text)[1]; return { content: JSON.stringify({ document_action: { request_id: action, name: 'file_write', arguments: { path: 'x', content: 'y' } } }) } }, actions, messages: [{ role: 'user', content: '写入本机文件 D:\\x.txt' }], cwd: '/', maxTurns: 4 })
   assert.ok(stopped.content.includes('尚不能确认整个任务完成'))
   assert.equal(mutations, 1)
 })
