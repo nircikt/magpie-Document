@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.3.10
+
+真机抓到一次动作 JSON 直接漏给用户，修掉：
+
+- **动作形状归一化扩到 `{action|tool|name}` + `{args|params|input|arguments}`**：模型有时输出 `{"request_id":"…","action":"run_command","platform":"win32","cwd":"…"}`（真机 03:48 那次就是这样），旧解析只认 `document_action` / `name`+`arguments`，结果把这段 JSON 当正文返回。
+- **带 `request_id` 却没有可识别结构 = 格式错**，走 AZ5 回灌纠正而不是当答复；最终文本里不会再出现 `request_id`、`document_action` 之类的协议残片。
+- 动作名不在清单内（例如它写 `run_command`，我们叫 `shell_exec`）同样回灌纠正，纠正文本里带正确 schema。
+
+68 测试 + 166 项自检全绿。
+
 ## 1.3.9
 
 - **动作路径接受环境变量开头**：`读一下 $env:USERPROFILE\.gitconfig`、`列出 %APPDATA% 下的文件` 现在直接命中确定性路由（此前 23s 走上游）。`looksLikePath` / `isDirectoryish` 都认 `$env:NAME`、`%NAME%`。

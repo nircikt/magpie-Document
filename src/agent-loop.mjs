@@ -130,6 +130,9 @@ function balancedObjectAt(content, start) {
 // 外加裸 {name, arguments, request_id} 与未闭合标签（由文中平衡扫描兜住）。
 const TOOL_TAG_NAMES = ['document_action', 'tool_call', 'client_tool_call']
 const ACTION_INTENT = /<document_action>|<\/document_action>|"document_action"\s*:|<(?:tool_call|client_tool_call)>|<\/(?:tool_call|client_tool_call)>|<｜｜DSML｜｜|invoke\s+name\s*=/
+// 模型还会用别的键名表达同一个意图（action / tool / function，args / params / input）：同一套校验，别当正文吐出去。
+const ACTION_SHAPE = /"(?:action|tool|tool_name|name|function)"\s*:/
+const REQUEST_ID_KEY = /"request_?id"\s*:/
 const FOREIGN_MARKERS = /<\/?(?:tool_call|client_tool_call|document_action)>|<｜｜DSML｜｜|invoke\s+name\s*=/
 // 没有动作却断言“云端沙箱/看不到本机”的答复：这是它自己的执行环境，不是用户这台机器。
 const SANDBOX_NARRATIVE = /\/(?:workspace|root|home)(?=[\s/]|$)|Linux|Ubuntu|容器|沙箱|cloud sandbox|(?:无法|不能|没(?:有|法))(?:访问|读取|看到|打开|操作)[^。！？\n]{0,6}(?:本机|你的电脑|您的电脑|你的磁盘|本地文件)|(?:看不到|读不到|访问不了)[^。！？\n]{0,6}(?:本机|你的电脑|您的电脑)/i
@@ -158,8 +161,13 @@ function actionCandidates(content) {
 function normalizeAction(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
   if (value.document_action && typeof value.document_action === 'object') return value.document_action
-  if (typeof value.name === 'string' && 'arguments' in value) return value
-  return null
+  const name = [value.name, value.tool, value.tool_name, value.action, value.function?.name]
+    .find((candidate) => typeof candidate === 'string' && candidate)
+  if (!name) return null
+  const args = value.arguments ?? value.args ?? value.params ?? value.input ?? value.function?.arguments
+  if (args === undefined) return null
+  const requestId = value.request_id ?? value.requestId ?? value.id
+  return { request_id: requestId, name, arguments: args }
 }
 
 // 返回 { action } | { error } | null（null = 文本里没有动作意图）。
@@ -173,7 +181,9 @@ function inspectAction(content, requestId, actions) {
     if (candidate) { action = candidate; break }
   }
   if (!action) {
-    if (ACTION_INTENT.test(content)) return { error: parseFailure ? `输出不是合法 JSON（${parseFailure}）` : 'JSON 里缺少可识别的动作结构' }
+    const intent = ACTION_INTENT.test(content) || (REQUEST_ID_KEY.test(content) && ACTION_SHAPE.test(content))
+    if (intent) return { error: parseFailure ? `输出不是合法 JSON（${parseFailure}）` : 'JSON 里缺少可识别的动作结构' }
+    if (REQUEST_ID_KEY.test(content)) return { error: '输出里带 request_id 但没有可识别的动作结构' }
     if (FOREIGN_MARKERS.test(content)) return { error: '输出里出现了无法识别的工具标记' }
     return null
   }
