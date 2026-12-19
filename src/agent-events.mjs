@@ -76,6 +76,7 @@ function applyEvent(state, event) {
       if (event.delta != null && typeof event.delta !== 'string') throw failure('上游事件 delta 必须为字符串')
       const field = event.type.startsWith('TEXT_') ? 'content' : 'reasoning'
       state[field] += event.delta ?? ''
+      if (field === 'content') state.onText?.(state.content)
     }
     if (event.type === 'RUN_FINISHED') state.finished = true
   }
@@ -142,14 +143,15 @@ function applyJson(state, payload) {
     state.content = content ?? ''
     state.reasoning = reasoning ?? ''
     state.finished = body.finished === true
+    state.onText?.(state.content)
   }
   if (body.usage) updateUsage(state, body.usage)
 }
 
-export async function collectAgentResponse(response, { signal, maxBytes = 8 * 1024 * 1024 } = {}) {
+export async function collectAgentResponse(response, { signal, maxBytes = 8 * 1024 * 1024, onText } = {}) {
   if (!Number.isSafeInteger(maxBytes) || maxBytes < 0) throw new RangeError('maxBytes 必须为非负安全整数')
   if (!response || typeof response !== 'object') throw failure('上游响应无效')
-  const state = { content: '', reasoning: '', usage: null, threadId: undefined, finished: false, events: [], raw: '' }
+  const state = { content: '', reasoning: '', usage: null, threadId: undefined, finished: false, events: [], raw: '', onText: typeof onText === 'function' ? onText : undefined }
   const httpStatus = Number(response.status ?? 200)
   const httpError = httpStatus < 200 || httpStatus >= 300
   if (!response.body?.getReader) throw failure(httpError ? `HTTP ${httpStatus}` : '上游响应缺少正文', httpError ? httpStatus : 502)
@@ -232,5 +234,7 @@ export async function collectAgentResponse(response, { signal, maxBytes = 8 * 10
     rejectRead = undefined
     signal?.removeEventListener('abort', onAbort)
     reader.releaseLock()
+    // onText 只是本次收集的回调，不随状态对象外泄（状态会进会话缓存）。
+    delete state.onText
   }
 }

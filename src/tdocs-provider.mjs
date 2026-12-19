@@ -32,7 +32,7 @@ function headersOf(credential) {
   }
 }
 
-async function post(fetcher, path, body, credential, signal) {
+async function post(fetcher, path, body, credential, signal, onText) {
   const xsrf = xsrfOf(credential)
   if (!xsrf) throw Object.assign(new Error('登录 Cookie 缺少 TOK（XSRF）；请重新导入有效凭据'), { status: 401 })
   const url = new URL(path, API_BASE)
@@ -50,7 +50,7 @@ async function post(fetcher, path, body, credential, signal) {
     if (payload.retcode !== undefined && Number(payload.retcode) !== 0) throw Object.assign(new Error(payload.msg || '额度读取失败'), { status: Number(payload.retcode) === 12100 ? 401 : 502 })
     return payload.result ?? {}
   }
-  return collectAgentResponse(response, { signal })
+  return collectAgentResponse(response, { signal, onText })
 }
 
 function chatBody(prompt, model) {
@@ -81,6 +81,102 @@ function streamResponse(model, payload) {
   return new Response(body.join(''), { status: 200, headers: { 'content-type': 'text/event-stream; charset=utf-8' } })
 }
 
+// 有界安全窗口流式输出：前 256 字符先扣住，避免上游在正文后报错时把半截内容当成功；
+// 超过窗口才逐段发送。窗口内就结束的短答复走缓冲 SSE，保持错误状态码仍可返回。
+const STREAM_SAFE_WINDOW = 256
+
+function createSseWriter(model) {
+  const id = `chatcmpl-${randomUUID().replace(/-/g, '').slice(0, 24)}`
+  const encoder = new TextEncoder()
+  let controller
+  let closed = false
+  let started = false
+  let startSettled = false
+  let sent = ''
+  let pending = ''
+  let settleStart
+  const startedPromise = new Promise((resolve) => { settleStart = resolve })
+  const stream = new ReadableStream({
+    start(value) { controller = value },
+    cancel() { closed = true },
+  })
+  const frame = (data) => encoder.encode(`data: ${JSON.stringify({ id, object: 'chat.completion.chunk', created: Math.floor(Date.now() / 1000), model, ...data })}\n\n`)
+  const enqueue = (data) => {
+    if (!closed) controller.enqueue(frame(data))
+  }
+  const settle = (value) => {
+    if (startSettled) return
+    startSettled = true
+    settleStart(value)
+  }
+  const begin = (content) => {
+    if (started) return
+    started = true
+    enqueue({ choices: [{ index: 0, delta: { role: 'assistant', ...(content ? { content } : {}) }, finish_reason: null }] })
+    settle({ stream })
+  }
+  const emit = (content) => {
+    if (!content) return
+    if (!started) begin(content)
+    else enqueue({ choices: [{ index: 0, delta: { content }, finish_reason: null }] })
+  }
+  return {
+    started: startedPromise,
+    response() { return new Response(stream, { status: 200, headers: { 'content-type': 'text/event-stream; charset=utf-8' } }) },
+    write(text) {
+      if (closed) return
+      const full = String(text ?? '')
+      if (!full) return
+      const delta = full.startsWith(sent) ? full.slice(sent.length) : full
+      sent = full
+      if (!delta) return
+      pending += delta
+      if (pending.length < STREAM_SAFE_WINDOW) return
+      const chunk = pending
+      pending = ''
+      emit(chunk)
+    },
+    finish(payload) {
+      if (closed) {
+        settle({ done: payload })
+        return
+      }
+      if (!started) {
+        // 短答复 / 本机任务：不提前开流，交回缓冲 SSE，错误状态码仍能保持。
+        closed = true
+        try { controller.close() } catch {}
+        settle({ done: payload })
+        return
+      }
+      if (pending) {
+        const chunk = pending
+        pending = ''
+        emit(chunk)
+      }
+      enqueue({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] })
+      if (payload.usage) enqueue({ choices: [], usage: payload.usage })
+      enqueue('[DONE]')
+      closed = true
+      try { controller.close() } catch {}
+    },
+    fail(error) {
+      if (closed) {
+        settle({ error })
+        return
+      }
+      if (!started) {
+        closed = true
+        try { controller.close() } catch {}
+        settle({ error })
+        return
+      }
+      enqueue({ error: { message: error?.message || '官网请求失败', ...(error?.upstreamCode ? { code: error.upstreamCode } : {}) } })
+      closed = true
+      try { controller.close() } catch {}
+    },
+  }
+}
+
 function responseForError(error) {
   const status = Number.isInteger(error?.status) && error.status >= 400 && error.status <= 599 ? error.status : 502
   return new Response(JSON.stringify({ error: { message: error?.message || '官网请求失败', ...(error?.upstreamCode ? { code: error.upstreamCode } : {}) } }), { status, headers: { 'content-type': 'application/json' } })
@@ -96,10 +192,21 @@ function stripModel(error) {
 export function createTdocsProvider({ fetcher, options = {} } = {}) {
   const base = String(options.api || API_BASE).replace(/\/+$/, '')
   const cwd = options.cwd || process.cwd()
-  const actions = createLocalActions({ fetcher, cwd })
+  const actions = createLocalActions({ fetcher, cwd, fsRoots: options.fsRoots, confirm: options.confirm, shellEnv: options.shellEnv })
   const imageBridge = createImageBridge({ fetcher })
   const sessions = new Map()
+  const sessionLocks = new Map()
   const maxTurns = Number.isInteger(options.maxTurns) && options.maxTurns > 0 && options.maxTurns <= 24 ? options.maxTurns : 8
+  const singleTurnReuse = options.singleTurnReuse === true
+  const withSessionLock = (key, fn) => {
+    const previous = sessionLocks.get(key) || Promise.resolve()
+    const run = previous.then(() => fn())
+    const guarded = run.catch(() => {})
+    sessionLocks.set(key, guarded)
+    return run.finally(() => {
+      if (sessionLocks.get(key) === guarded) sessionLocks.delete(key)
+    })
+  }
   return {
     provider: PROVIDER,
     name: PROVIDER_NAME,
@@ -117,7 +224,7 @@ export function createTdocsProvider({ fetcher, options = {} } = {}) {
         if (!raw) throw new Error('Cookie JSON is required')
         const parsed = raw.startsWith('{') ? JSON.parse(raw) : { cookie: raw }
         if (!parsed?.cookie || !xsrfOf(parsed)) throw new Error('cookie 缺少 TOK=；请导入完整登录 Cookie')
-        return { type: 'api', access: JSON.stringify(parsed), accountId: '腾讯文档' }
+        return { type: 'api', access: JSON.stringify(parsed), accountId: String(parsed.uid || parsed.accountId || '腾讯文档') }
       },
     }],
     async usage(getAuth) {
@@ -145,8 +252,8 @@ export function createTdocsProvider({ fetcher, options = {} } = {}) {
       }
     },
     async loader(getAuth) {
-      const send = async (credential, body, signal) => {
-        const raw = await post(fetcher, '/api/v6/agentgateway/chat', body, credential, signal)
+      const send = async (credential, body, signal, onText) => {
+        const raw = await post(fetcher, '/api/v6/agentgateway/chat', body, credential, signal, onText)
         return { ...raw, raw: undefined }
       }
       return {
@@ -172,22 +279,41 @@ export function createTdocsProvider({ fetcher, options = {} } = {}) {
             const identity = createHash('sha256').update(String(credential.cookie)).digest('hex')
             const conversationFingerprint = createHash('sha256').update(JSON.stringify(messages.slice(0, -1))).digest('hex')
             const sessionKey = `${identity}:${model}:${session || conversationFingerprint}`
-            const previous = sessionKey ? sessions.get(sessionKey) : null
-            const turn = async (prompt, threadId) => {
-              const payload = chatBody(prompt, model)
-              payload.thread_id = threadId
-              const result = await send(credential, payload, signal)
-              const usedServerTool = result.events?.some((event) => event.type === 'TOOL_CALL_START') === true
-              if (usedServerTool && !result.content.trim()) throw Object.assign(new Error('官网服务端工具不能访问本机；请使用内部本机动作'), { status: 502 })
-              return { ...result, usedServerTool }
+            const writer = body.stream === false ? null : createSseWriter(model)
+            const runner = async () => {
+              const previous = sessionKey ? sessions.get(sessionKey) : null
+              const turn = async (prompt, threadId, onTextChunk) => {
+                const payload = chatBody(prompt, model)
+                payload.thread_id = threadId
+                const result = await send(credential, payload, signal, onTextChunk)
+                const usedServerTool = result.events?.some((event) => event.type === 'TOOL_CALL_START') === true
+                return { ...result, usedServerTool }
+              }
+              try {
+                const result = await runAgent({ turn, messages, previous, actions, cwd, signal, maxTurns, singleTurnReuse: singleTurnReuse || Boolean(session), onText: writer ? writer.write.bind(writer) : undefined })
+                if (sessionKey) {
+                  sessions.delete(sessionKey)
+                  sessions.set(sessionKey, { threadId: result.threadId, messages: result.messages })
+                  while (sessions.size > 128) sessions.delete(sessions.keys().next().value)
+                }
+                if (writer) writer.finish(result)
+                return { ok: true, result }
+              } catch (error) {
+                const mapped = stripModel(error)
+                if (writer) writer.fail(mapped)
+                return { ok: false, error: mapped }
+              }
             }
-            const result = await runAgent({ turn, messages, previous, actions, cwd, signal, maxTurns })
-            if (sessionKey) {
-              sessions.delete(sessionKey)
-              sessions.set(sessionKey, { threadId: result.threadId, messages: result.messages })
-              while (sessions.size > 128) sessions.delete(sessions.keys().next().value)
+            const task = sessionKey ? withSessionLock(sessionKey, runner) : runner()
+            if (writer) {
+              const start = await writer.started
+              if (start.stream) return writer.response()
+              if (start.error) return responseForError(start.error)
+              const outcome = await task
+              return outcome.ok ? streamResponse(model, outcome.result) : responseForError(outcome.error)
             }
-            return body.stream === false ? new Response(JSON.stringify(completion(model, result)), { status: 200, headers: { 'content-type': 'application/json' } }) : streamResponse(model, result)
+            const outcome = await task
+            return outcome.ok ? new Response(JSON.stringify(completion(model, outcome.result)), { status: 200, headers: { 'content-type': 'application/json' } }) : responseForError(outcome.error)
           } catch (error) {
             return responseForError(stripModel(error))
           }

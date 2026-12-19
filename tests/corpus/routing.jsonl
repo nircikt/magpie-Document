@@ -30,3 +30,12 @@
 {"text":"读一下 D:\\ascii.ps1 前 10 行","expect":"route:file_read:D:\\ascii.ps1"}
 {"text":"列出 D:\\DSH NEXT 这个目录","expect":"route:file_list:D:\\DSH NEXT"}
 {"text":"全网找免费可以获取云电脑的渠道 找出来列出来给我 注册的方式 怎么登录 网站 云电脑配置 是不是永久免费","expect":"upstream"}
+{"text":"解释一下 Linux 的目录结构","expect":"upstream"}
+{"text":"Windows 命令行怎么复制文件","expect":"upstream"}
+{"text":"电脑上如何截图","expect":"upstream"}
+{"text":"怎么在终端里查看端口占用","expect":"upstream"}
+{"text":"API 调试时 request_id 有什么用","expect":"upstream"}
+{"text":"给我一个带 request_id 的 JSON 示例","expect":"upstream"}
+{"text":"Python 怎么读取 Excel 文件","expect":"upstream"}
+{"text":"总结一下 Node.js 的特点","expect":"upstream"}
+{"text":"分析一下 package.json 的作用","expect":"upstream"}

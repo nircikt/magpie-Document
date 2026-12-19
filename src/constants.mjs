@@ -4,9 +4,14 @@ export const API_BASE = 'https://docs.qq.com'
 export const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36'
 
 export const LIMITS = Object.freeze({
-  readBytes: 4 * 1024 * 1024,
+  readBytes: 2 * 1024 * 1024,
   writeBytes: 8 * 1024 * 1024,
   listEntries: 1000,
+  shellOutputBytes: 1024 * 1024,
+  shellTimeoutMs: 60_000,
+  imageBytes: 10 * 1024 * 1024,
+  imageCacheEntries: 256,
+  imageCacheTtlMs: 12 * 60 * 60 * 1000,
   responseChars: 200000,
   browserTextChars: 120000,
   requestTimeoutMs: 60000,

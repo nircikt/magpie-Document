@@ -78,7 +78,8 @@ test('same session thread persists; new sessions are isolated; a single new turn
     }
     return textResponse(phrase)
   }
-  const { send } = await harness(fetcher)
+  // 单条消息复用上游线程是显式选项（默认关闭），这里显式打开以验证续接语义。
+  const { send } = await harness(fetcher, { singleTurnReuse: true })
   const first = await send([{ role: 'user', content: '请记住暗号 ALPHA' }])
   assert.equal(first.response.status, 200)
   assert.equal(first.data.choices[0].message.content, '已记住')
@@ -138,10 +139,11 @@ test('internal file action runs once, reads back the real result, and hides mech
     const reported = result.data.usage
     assert.ok(reported.prompt_tokens < 200, `reported prompt tokens stay client-sized, got ${reported.prompt_tokens}`)
     assert.equal(reported.total_tokens, reported.prompt_tokens + reported.completion_tokens)
-    const next = await send([{ role: 'user', content: `读取本机文件 ${target}` }])
-    assert.equal(next.response.status, 200)
-    assert.equal(requests[3].thread_id, 'thread-real')
-    assert.ok(requests[3].messages[0].content_parts[0].text.includes('\u8bfb\u53d6\u672c\u673a\u6587\u4ef6'))
+  // 默认关闭单条消息复用：无 session header 的第二次单条消息是独立请求，不串到上一次 thread。
+  const next = await send([{ role: 'user', content: `读取本机文件 ${target}` }], { session: null })
+  assert.equal(next.response.status, 200)
+  assert.equal(requests[3].thread_id, '')
+  assert.ok(requests[3].messages[0].content_parts[0].text.includes('\u8bfb\u53d6\u672c\u673a\u6587\u4ef6'))
   } finally {
     await rm(temporary, { recursive: true, force: true })
   }
@@ -202,7 +204,12 @@ test('error JSON, no retry for chat POST, cancellation before model or mutation,
   await assert.rejects(runAgent({ turn, actions, messages: [{ role: 'user', content: 'x' }], cwd: '/', signal: aborted.signal, previous: null }), { name: 'AbortError' })
   assert.equal(ran, 0)
   const limitTurn = async (prompt) => ({ content: JSON.stringify({ document_action: { request_id: /"request_id":"([^"]+)"/.exec(prompt)[1], name: 'file_list', arguments: {} } }), threadId: 't' })
-  await assert.rejects(runAgent({ turn: limitTurn, actions, messages: [{ role: 'user', content: '列出本机目录 D:\\test 然后总结' }], cwd: '/', maxTurns: 1 }), (error) => error.status === 502 && error.message.includes('上限'))
+  const capped = await runAgent({ turn: limitTurn, actions, messages: [{ role: 'user', content: '列出本机目录 D:\\test 然后总结' }], cwd: '/', maxTurns: 1 })
+  assert.equal(capped.halted, 'max_turns')
+  assert.ok(capped.content.includes('上限'))
+  assert.ok(capped.content.includes('列出目录'))
+  assert.equal(capped.operations.length, 1)
+  assert.equal(capped.operations[0].name, 'file_list')
 })
 
 test('stream response returns the final answer only and never bridges client tools', async () => {

@@ -72,7 +72,8 @@ check(typeof loader.baseURL === 'string' && typeof loader.fetch === 'function', 
   const credential = { cookie: 'TOK=check' }
   let uploads = 0
   const bridge = createImageBridge({ fetcher: async () => { uploads += 1; return new Response(JSON.stringify({ retcode: 0, url: 'https://docimg.example/check.png' }), { status: 200, headers: { 'content-type': 'application/json' } }) } })
-  const dataUrl = `data:image/png;base64,${Buffer.from([1, 2, 3]).toString('base64')}`
+  // 真实 PNG 魔数：图片桥现在按字节嗅探类型，伪造的 3 字节 data URL 会被拒绝。
+  const dataUrl = `data:image/png;base64,${Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).toString('base64')}`
   const out = await bridge.inline([{ role: 'user', content: [{ type: 'image_url', image_url: { url: dataUrl } }] }], { credential })
   check(uploads === 1 && out[0].content[0].text.includes('https://docimg.example/check.png'), 'data URL 上传一次并内联 CDN URL')
   await bridge.inline([{ role: 'user', content: [{ type: 'image_url', image_url: { url: dataUrl } }] }], { credential })

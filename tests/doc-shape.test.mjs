@@ -16,7 +16,7 @@ test('alternative action shapes are normalized and echoed action JSON never reac
     if (calls === 2) return { content: `{"request_id":"${requestId}","tool":"file_read","args":{"path":"X.txt"}}`, threadId: 't' }
     return { content: '读到了 BODY', threadId: 't' }
   }
-  const result = await runAgent({ turn, actions, messages: [{ role: 'user', content: '分析一下 X.txt 的结构' }], cwd: 'C:\\' })
+  const result = await runAgent({ turn, actions, messages: [{ role: 'user', content: '读取 X.txt 并分析结构' }], cwd: 'C:\\' })
   assert.equal(calls, 3)
   assert.deepEqual(executed, [{ path: 'X.txt' }])
   assert.equal(result.content, '读到了 BODY')
